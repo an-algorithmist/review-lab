@@ -9,8 +9,13 @@ const connectDB = require('./config/db');
 const { setupSocketServer } = require('./services/socketService');
 const { errorHandler } = require('./middlewares/errorMiddleware');
 
-// Load environment variables
-dotenv.config();
+// Load environment variables from parent directory
+dotenv.config({ path: path.join(__dirname, '../.env') });
+
+// Debug: Check if .env is loaded
+console.log('DEBUG: .env file path:', path.join(__dirname, '../.env'));
+console.log('DEBUG: DOCKER_BASE_IMAGE from env:', process.env.DOCKER_BASE_IMAGE);
+console.log('DEBUG: NODE_ENV from env:', process.env.NODE_ENV);
 
 // Initialize Express app
 const app = express();

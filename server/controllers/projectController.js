@@ -8,6 +8,12 @@ const path = require('path');
 // @access  Private
 const getProjects = async (req, res, next) => {
   try {
+    // Check if user is authenticated
+    if (!req.user) {
+      res.status(401);
+      throw new Error('Not authorized - user not found');
+    }
+    
     let query = {};
     
     // If user is a student, only return their projects
@@ -85,31 +91,47 @@ const getProject = async (req, res, next) => {
 // @access  Private (Student only)
 const createProject = async (req, res, next) => {
   try {
+    console.log('=== CREATE PROJECT DEBUG ===');
+    console.log('User:', req.user ? { id: req.user._id, role: req.user.role } : 'NOT AUTHENTICATED');
+    console.log('Body:', req.body);
+    console.log('Files:', req.files ? Object.keys(req.files) : 'NO FILES');
+    
     // Only students can create projects
     if (req.user.role !== 'student') {
       res.status(403);
       throw new Error('Only students can create projects');
     }
     
+    // Debug file upload check
+    console.log('Checking files...');
+    console.log('req.files exists:', !!req.files);
+    console.log('req.files.zipFile exists:', !!(req.files && req.files.zipFile));
+    console.log('req.files.latexFile exists:', !!(req.files && req.files.latexFile));
+    
     // Check if files were uploaded
-    if (!req.files || !req.files.zipFile || !req.files.zipFile.length === 0 || 
-        !req.files.latexFile || !req.files.latexFile.length === 0) {
+    if (!req.files || !req.files.zipFile || req.files.zipFile.length === 0 || 
+        !req.files.latexFile || req.files.latexFile.length === 0) {
+      console.error('File upload check FAILED');
       res.status(400);
       throw new Error('Please upload both project zip and LaTeX files');
     }
     
+    console.log('Files check passed');
     const { name, description, stack } = req.body;
+    console.log('Parsed body - name:', name, 'description:', description, 'stack:', stack);
     
     // Safely parse stack
     let parsedStack = [];
     try {
       parsedStack = stack ? JSON.parse(stack) : [];
+      console.log('Parsed stack:', parsedStack);
     } catch (err) {
       console.error('Error parsing stack:', err);
       res.status(400);
       throw new Error('Invalid stack format');
     }
     
+    console.log('Creating project in database...');
     // Create project
     const project = await Project.create({
       name,
@@ -121,18 +143,28 @@ const createProject = async (req, res, next) => {
       status: 'submitted'
     });
     
+    console.log('Project created successfully:', project._id);
     res.status(201).json({
       success: true,
       data: project
     });
   } catch (error) {
+    // Log the full error for debugging
+    console.error('=== CREATE PROJECT ERROR ===');
+    console.error('Error message:', error.message);
+    console.error('Error stack:', error.stack);
+    
     // Delete uploaded files if project creation fails
     if (req.files) {
-      if (req.files.zipFile && req.files.zipFile[0]) {
-        fs.unlinkSync(req.files.zipFile[0].path);
-      }
-      if (req.files.latexFile && req.files.latexFile[0]) {
-        fs.unlinkSync(req.files.latexFile[0].path);
+      try {
+        if (req.files.zipFile && req.files.zipFile[0]) {
+          fs.unlinkSync(req.files.zipFile[0].path);
+        }
+        if (req.files.latexFile && req.files.latexFile[0]) {
+          fs.unlinkSync(req.files.latexFile[0].path);
+        }
+      } catch (fsError) {
+        console.error('Error deleting files:', fsError);
       }
     }
     next(error);

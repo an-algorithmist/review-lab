@@ -91,7 +91,7 @@ const Terminal = ({
     inputBuffer.current = "";
     // Optionally dispatch disconnected state if not already handled by socket disconnect event
     // dispatch(terminalDisconnected()); // Consider if needed here or rely on socket event
-  }, [terminalDisconnected]); // Include dispatch if used directly
+  }, []); // No dependencies needed - only uses refs
 
   // Get project data
   useEffect(() => {
@@ -184,8 +184,8 @@ const Terminal = ({
           if (xtermRef.current) {
             xtermRef.current.writeln(`\r\n\r\n[ERROR: ${data.message}]\r\n`);
           }
-          // Terminate on error
-          handleTerminateTerminal(); // Use the terminate handler for full cleanup
+          // Cleanup on error
+          cleanupTerminalResources();
         });
 
         socketRef.current.on("terminated", (data) => {
@@ -284,7 +284,7 @@ const Terminal = ({
       }
     },
     [terminalConnected, terminalDisconnected, cleanupTerminalResources]
-  ); // Add dependencies
+  ); // Dependencies that are actually used
 
   // --- Start Terminal ---
   const handleStartTerminal = async () => {

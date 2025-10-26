@@ -287,7 +287,7 @@ const AdminProjectDetail = ({
                 value={reviewData.reviewComments}
                 onChange={handleChange}
                 multiline
-                rows={4}
+                minRows={4}
                 placeholder="Enter your feedback about the project here..."
               />
             </Grid>

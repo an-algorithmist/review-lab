@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const bcrypt = require('bcrypt'); // Changed from bcryptjs to match User model
+const bcryptjs = require('bcryptjs');
 const path = require('path');
 const fs = require('fs');
 const User = require('../models/User');
@@ -142,9 +142,9 @@ const createDirectories = () => {
 // Run setup
 const runSetup = async () => {
   try {
-    // await createAdminUser();
+    await createAdminUser();
     await createStudentUser();
-    // createDirectories();
+    createDirectories();
     
     console.log('Setup completed successfully');
     mongoose.connection.close(() => {

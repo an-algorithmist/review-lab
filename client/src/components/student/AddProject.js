@@ -176,7 +176,7 @@ const AddProject = ({ addProject }) => {
                     label="Project Description"
                     name="description"
                     multiline
-                    rows={4}
+                    minRows={4}
                     error={touched.description && Boolean(errors.description)}
                     helperText={touched.description && errors.description}
                   />

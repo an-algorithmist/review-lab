@@ -137,13 +137,13 @@ const Navbar = ({ auth: { isAuthenticated, loading, user }, logout }) => {
     <div className={classes.root}>
       <AppBar position="static">
         <Toolbar>
-          <Typography variant="h6" marginLeft="10" className={classes.title}>
+          <Typography variant="h6" className={classes.title} style={{ marginLeft: 10 }}>
             {user && user.role === "admin" ? (
               <RouterLink
                 to="/admin/dashboard"
                 style={{ textDecoration: "none", color: "white", fontSize: 22 }}
               >
-                <HomeIcon style={{ marginRight: 10 }} fontSize="24" />
+                <HomeIcon style={{ marginRight: 10, fontSize: 24 }} />
                 Admin Dashboard
               </RouterLink>
             ) : user && user.role === "student" ? (
@@ -151,7 +151,7 @@ const Navbar = ({ auth: { isAuthenticated, loading, user }, logout }) => {
                 to="/student/dashboard"
                 style={{ textDecoration: "none", color: "white", fontSize: 22 }}
               >
-                <HomeIcon style={{ marginRight: 10 }} fontSize="24" />
+                <HomeIcon style={{ marginRight: 10, fontSize: 24 }} />
                 Student Dashboard
               </RouterLink>
             ) : (
@@ -159,7 +159,7 @@ const Navbar = ({ auth: { isAuthenticated, loading, user }, logout }) => {
                 to="/"
                 style={{ textDecoration: "none", color: "white", fontSize: 22 }}
               >
-                <HomeIcon style={{ marginRight: 10 }} fontSize="24" />
+                <HomeIcon style={{ marginRight: 10, fontSize: 24 }} />
                 Project Management System
               </RouterLink>
             )}

@@ -52,13 +52,25 @@ export const getProject = id => async dispatch => {
 // Create a new project
 export const addProject = (formData, history) => async dispatch => {
   try {
+    console.log('=== ADD PROJECT CLIENT DEBUG ===');
+    console.log('FormData entries:');
+    for (let [key, value] of formData.entries()) {
+      if (value instanceof File) {
+        console.log(`${key}:`, { name: value.name, size: value.size, type: value.type });
+      } else {
+        console.log(`${key}:`, value);
+      }
+    }
+    
     const config = {
       headers: {
         'Content-Type': 'multipart/form-data'
       }
     };
 
+    console.log('Sending POST request to /api/projects...');
     const res = await axios.post('/api/projects', formData, config);
+    console.log('Response:', res.data);
 
     dispatch({
       type: ADD_PROJECT,
@@ -68,15 +80,22 @@ export const addProject = (formData, history) => async dispatch => {
     dispatch(setAlert('Project Created', 'success'));
     history.push('/student/dashboard');
   } catch (err) {
-    const errors = err.response.data.errors;
+    console.error('=== ADD PROJECT CLIENT ERROR ===');
+    console.error('Error response:', err.response?.data);
+    console.error('Error status:', err.response?.status);
+    console.error('Full error:', err);
+    
+    const errors = err.response?.data?.errors;
 
     if (errors) {
       errors.forEach(error => dispatch(setAlert(error.msg, 'error')));
+    } else if (err.response?.data?.message) {
+      dispatch(setAlert(err.response.data.message, 'error'));
     }
 
     dispatch({
       type: PROJECT_ERROR,
-      payload: { msg: err.response.statusText, status: err.response.status }
+      payload: { msg: err.response?.statusText, status: err.response?.status }
     });
   }
 };

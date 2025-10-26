@@ -49,6 +49,10 @@ export const loginStudent = (rollNo, password) => async dispatch => {
       type: LOGIN_SUCCESS,
       payload: res.data
     });
+    
+    // Set token in axios headers immediately after login
+    setAuthToken(res.data.token);
+    
     toast.success('Login Successful!'); // Optional: Success toast
     dispatch(loadUser());
   } catch (err) {
@@ -85,6 +89,10 @@ export const loginAdmin = (email, password) => async dispatch => {
       type: LOGIN_SUCCESS,
       payload: res.data
     });
+    
+    // Set token in axios headers immediately after login
+    setAuthToken(res.data.token);
+    
     toast.success('Login Successful!'); // Optional: Success toast
     dispatch(loadUser());
   } catch (err) {

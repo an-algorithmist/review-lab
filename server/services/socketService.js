@@ -161,7 +161,7 @@ const setupSocketServer = (io) => {
       await setupTerminalSession(socket, sessionId, setupInstanceId);
 
       // --- Robust Disconnect Handler ---
-      socket.on("disconnect", (reason) => {
+      socket.on("disconnect", async (reason) => {
         const disconnectTimestamp = new Date().toISOString();
         console.log(
           `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected. Session: ${sessionId}. Reason: ${reason}`
@@ -177,6 +177,19 @@ const setupSocketServer = (io) => {
             sessionId,
             `Socket ${socket.id} disconnected`
           );
+          
+          // Mark session as terminated in database to prevent duplicate termination attempts
+          try {
+            const session = await TerminalSession.findById(sessionId);
+            if (session && session.status !== 'terminated') {
+              session.status = 'terminated';
+              session.endTime = new Date();
+              await session.save();
+              console.log(`[Terminal Disconnect @ ${disconnectTimestamp}] Session ${sessionId} marked as terminated in DB.`);
+            }
+          } catch (dbError) {
+            console.error(`[Terminal Disconnect @ ${disconnectTimestamp}] Error updating session ${sessionId}:`, dbError);
+          }
         } else if (currentSessionData) {
           console.log(
             `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected, but session ${sessionId} is managed by socket ${currentSessionData.socket?.id}. No cleanup by this socket.`

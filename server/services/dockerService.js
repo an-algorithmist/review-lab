@@ -8,7 +8,24 @@ const Project = require("../models/Project");
 // --- Corrected Docker Initialization ---
 let dockerOptions = { version: "v1.48" }; // Base options
 
-if (process.env.DOCKER_HOST) {
+// Priority: 1. DOCKER_SOCKET (if exists), 2. DOCKER_HOST, 3. Default socket, 4. Windows pipe
+if (process.env.DOCKER_SOCKET) {
+  console.log("DOCKER_SOCKET env var found:", process.env.DOCKER_SOCKET);
+  if (fs.existsSync(process.env.DOCKER_SOCKET)) {
+    console.log("✓ Docker socket file exists, using DOCKER_SOCKET:", process.env.DOCKER_SOCKET);
+    dockerOptions = { socketPath: process.env.DOCKER_SOCKET, version: "v1.48" };
+  } else {
+    console.warn("✗ DOCKER_SOCKET file not found at:", process.env.DOCKER_SOCKET);
+    // Try default Linux socket
+    if (fs.existsSync('/var/run/docker.sock')) {
+      console.log("✓ Found default Linux Docker socket at /var/run/docker.sock");
+      dockerOptions = { socketPath: '/var/run/docker.sock', version: "v1.48" };
+    } else {
+      console.warn("✗ Default socket also not found. Falling back to Windows pipe.");
+      dockerOptions = { socketPath: '//./pipe/docker_engine', version: "v1.48" };
+    }
+  }
+} else if (process.env.DOCKER_HOST) {
   // If DOCKER_HOST is set, parse it for TCP connection
   console.log("Attempting Docker connection via DOCKER_HOST:", process.env.DOCKER_HOST);
   try {
@@ -18,23 +35,28 @@ if (process.env.DOCKER_HOST) {
     // Note: Add protocol handling if needed, e.g., for TLS
   } catch (e) {
     console.error("Invalid DOCKER_HOST URL format. Falling back.", e);
-    // Fallback to socket path if host parsing fails or if you prefer socket first
-    if (process.env.DOCKER_SOCKET && fs.existsSync(process.env.DOCKER_SOCKET)) {
-       console.log("Falling back to Docker connection via DOCKER_SOCKET:", process.env.DOCKER_SOCKET);
-       dockerOptions = { socketPath: process.env.DOCKER_SOCKET, version: "v1.48" };
+    // Fallback to default socket
+    if (fs.existsSync('/var/run/docker.sock')) {
+      console.log("Falling back to default Docker socket");
+      dockerOptions = { socketPath: '/var/run/docker.sock', version: "v1.48" };
     } else {
-       console.warn("DOCKER_HOST invalid and DOCKER_SOCKET not found or not set. Using default pipe.");
-       dockerOptions = { socketPath: '//./pipe/docker_engine', version: "v1.48" }; // Default Windows pipe
+      console.warn("Default socket not found. Using Windows pipe.");
+      dockerOptions = { socketPath: '//./pipe/docker_engine', version: "v1.48" };
     }
   }
-} else if (process.env.DOCKER_SOCKET && fs.existsSync(process.env.DOCKER_SOCKET)) {
-  // If DOCKER_HOST is not set, use DOCKER_SOCKET if it exists
-  console.log("Attempting Docker connection via DOCKER_SOCKET:", process.env.DOCKER_SOCKET);
-  dockerOptions = { socketPath: process.env.DOCKER_SOCKET, version: "v1.48" };
 } else {
-   // Default fallback if neither is set or socket doesn't exist
-   console.log("DOCKER_HOST and DOCKER_SOCKET not configured or socket not found. Using default pipe.");
-   dockerOptions = { socketPath: '//./pipe/docker_engine', version: "v1.48" }; // Default Windows pipe
+  // No env vars set, try default locations
+  console.log("No DOCKER_SOCKET or DOCKER_HOST configured. Trying defaults...");
+  if (fs.existsSync('/var/run/docker.sock')) {
+    console.log("✓ Using default Linux Docker socket: /var/run/docker.sock");
+    dockerOptions = { socketPath: '/var/run/docker.sock', version: "v1.48" };
+  } else if (process.platform === 'win32') {
+    console.log("Windows detected. Using default pipe.");
+    dockerOptions = { socketPath: '//./pipe/docker_engine', version: "v1.48" };
+  } else {
+    console.warn("⚠ Could not find Docker socket. Docker features may not work.");
+    dockerOptions = { socketPath: '/var/run/docker.sock', version: "v1.48" }; // Try anyway
+  }
 }
 
 console.log("Final Docker Options:", dockerOptions);
@@ -100,6 +122,11 @@ const extractProjectZip = async (zipPath, projectId) => {
 // Ensure Docker image exists
 const ensureDockerImage = async (imageName) => {
   try {
+    // Validate image name
+    if (!imageName) {
+      throw new Error('DOCKER_BASE_IMAGE environment variable is not set. Please add it to your .env file.');
+    }
+    
     console.log(`Checking if Docker image ${imageName} exists locally...`);
     const images = await docker.listImages();
     const exists = images.some(
@@ -124,7 +151,7 @@ const ensureDockerImage = async (imageName) => {
     return true;
   } catch (err) {
     console.error(`Failed to ensure Docker image ${imageName}:`, err);
-    return false;
+    throw err; // Re-throw to stop container creation
   }
 };
 
@@ -222,20 +249,49 @@ const terminateContainer = async (sessionId) => {
     }
 
     if (session.status === "terminated") {
+      console.log(`Session ${sessionId} already terminated, skipping.`);
       return { message: "Session already terminated" };
     }
 
     // Get container
     const container = docker.getContainer(session.containerId);
 
-    // Stop and remove container
-    await container.stop();
-    await container.remove();
+    try {
+      // Check if container exists first
+      const containerInfo = await container.inspect();
+      
+      // Only try to stop if container is running
+      if (containerInfo.State.Running) {
+        console.log(`Stopping container ${session.containerId}...`);
+        await container.stop({ t: 10 }); // Give it 10 seconds to stop gracefully
+      } else {
+        console.log(`Container ${session.containerId} is not running, skipping stop.`);
+      }
+      
+      // Try to remove the container
+      console.log(`Removing container ${session.containerId}...`);
+      await container.remove({ force: true });
+      console.log(`Container ${session.containerId} removed successfully.`);
+      
+    } catch (containerError) {
+      // If container doesn't exist (404) or removal already in progress (409), that's okay
+      if (containerError.statusCode === 404) {
+        console.log(`Container ${session.containerId} not found, likely already removed.`);
+      } else if (containerError.statusCode === 409) {
+        console.log(`Container ${session.containerId} removal already in progress, waiting...`);
+        // Wait a bit and update session anyway
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      } else {
+        // Other errors should be logged but not stop us from updating the session
+        console.error(`Error during container cleanup:`, containerError.message);
+      }
+    }
 
-    // Update session
+    // Update session status regardless of container state
     session.status = "terminated";
     session.endTime = new Date();
     await session.save();
+    console.log(`Session ${sessionId} marked as terminated.`);
 
     return { message: "Terminal session terminated successfully" };
   } catch (error) {

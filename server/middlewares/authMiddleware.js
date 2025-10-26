@@ -27,9 +27,17 @@ const protect = async (req, res, next) => {
       next();
     } catch (error) {
       console.error('DEBUG: Token verification failed:', error.message);
+      
+      // Provide more specific error messages
+      let errorMessage = 'Not authorized, token failed';
+      if (error.name === 'JsonWebTokenError') {
+        errorMessage = 'Invalid token - please login again';
+      } else if (error.name === 'TokenExpiredError') {
+        errorMessage = 'Token expired - please login again';
+      }
+      
       res.status(401);
-      // Pass the specific error for better debugging if needed, or a generic one
-      return next(new Error('Not authorized, token failed')); // Use next()
+      return next(new Error(errorMessage)); // Use next()
     }
   }
 

@@ -11,7 +11,6 @@ import { loadUser } from './redux/actions/authActions';
 import setAuthToken from './utils/setAuthToken';
 
 // Routes
-// import PrivateRoute from './components/routing/PrivateRoute';
 import AdminRoute from './components/routing/AdminRoute';
 import StudentRoute from './components/routing/StudentRoute';
 

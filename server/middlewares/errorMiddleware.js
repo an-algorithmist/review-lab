@@ -1,10 +1,19 @@
 const errorHandler = (err, req, res, next) => {
   const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
   res.status(statusCode);
-  res.json({
-    message: err.message,
-    stack: process.env.NODE_ENV === 'production' ? null : err.stack,
-  });
+  
+  // Build error response
+  const errorResponse = {
+    success: false,
+    message: err.message || 'Server Error',
+  };
+  
+  // Only include stack trace in development mode
+  if (process.env.NODE_ENV !== 'production') {
+    errorResponse.stack = err.stack;
+  }
+  
+  res.json(errorResponse);
 };
 
 module.exports = { errorHandler };
