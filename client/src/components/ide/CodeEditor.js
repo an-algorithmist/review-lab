@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Editor from '@monaco-editor/react';
 import {
   Box,
@@ -9,17 +9,30 @@ import {
   Tooltip,
   Chip,
   CircularProgress,
+  Tabs,
+  Tab,
+  Button,
+  ButtonGroup,
 } from '@material-ui/core';
 import {
   Save as SaveIcon,
   Close as CloseIcon,
   FolderOpen as FolderIcon,
   Code as CodeIcon,
+  Terminal as TerminalIcon,
+  Visibility as PreviewIcon,
+  PlayArrow as RunIcon,
+  GetApp as InstallIcon,
+  Stop as StopIcon,
 } from '@material-ui/icons';
 import { makeStyles } from '@material-ui/core/styles';
 import toast from 'react-hot-toast';
 import axios from 'axios';
 import Split from 'react-split';
+import { Terminal as XTerminal } from 'xterm';
+import { FitAddon } from 'xterm-addon-fit';
+import io from 'socket.io-client';
+import 'xterm/css/xterm.css';
 
 const useStyles = makeStyles((theme) => ({
   root: {

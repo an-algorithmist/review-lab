@@ -48,6 +48,7 @@ app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/projects',require('./routes/projectRoutes'));
 app.use('/api/files', require('./routes/fileRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
+app.use('/api/proxy', require('./routes/proxyRoutes'));
 
 // Error handling middleware
 app.use(errorHandler);

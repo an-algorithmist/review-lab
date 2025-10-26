@@ -29,7 +29,7 @@ import {
 } from '@material-ui/icons';
 import { getProject, updateProject } from '../../redux/actions/projectActions';
 import { setAlert } from '../../redux/actions/alertActions';
-import CodeEditor from '../ide/CodeEditor';
+import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
 import moment from 'moment';
 
 const useStyles = makeStyles((theme) => ({
@@ -324,7 +324,7 @@ const AdminProjectDetail = ({
         onClose={() => setIdeOpen(false)}
         fullScreen
       >
-        <CodeEditor
+        <EnhancedCodeEditor
           projectId={id}
           onClose={() => setIdeOpen(false)}
           userRole="admin"

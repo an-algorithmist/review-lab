@@ -23,7 +23,7 @@ import {
   Code as CodeIcon
 } from '@material-ui/icons';
 import { getProject, deleteProject } from '../../redux/actions/projectActions';
-import CodeEditor from '../ide/CodeEditor';
+import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
 import moment from 'moment';
 
 const useStyles = makeStyles((theme) => ({
@@ -245,7 +245,7 @@ const StudentProjectDetail = ({
         onClose={() => setIdeOpen(false)}
         fullScreen
       >
-        <CodeEditor
+        <EnhancedCodeEditor
           projectId={id}
           onClose={() => setIdeOpen(false)}
           userRole="student"
