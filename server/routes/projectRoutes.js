@@ -80,4 +80,8 @@ router.route('/:id')
   .put(protect, updateProject)
   .delete(protect, deleteProject);
 
+// IDE routes
+const ideController = require('./ideRoutes');
+router.use('/', ideController);
+
 module.exports = router;

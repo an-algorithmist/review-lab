@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { connect } from 'react-redux';
 import { useParams, /*useHistory*/Link as RouterLink } from 'react-router-dom';
 import PropTypes from 'prop-types';
@@ -12,15 +12,18 @@ import {
   Chip,
   Divider,
   makeStyles,
-  CircularProgress
+  CircularProgress,
+  Dialog
 } from '@material-ui/core';
 import { 
   EditOutlined as EditIcon,
   CloudDownloadOutlined as DownloadIcon,
   ArrowBackOutlined as BackIcon,
-  DeleteOutlined as DeleteIcon
+  DeleteOutlined as DeleteIcon,
+  Code as CodeIcon
 } from '@material-ui/icons';
 import { getProject, deleteProject } from '../../redux/actions/projectActions';
+import CodeEditor from '../ide/CodeEditor';
 import moment from 'moment';
 
 const useStyles = makeStyles((theme) => ({
@@ -62,6 +65,7 @@ const StudentProjectDetail = ({
 }) => {
   const classes = useStyles();
   const { id } = useParams();
+  const [ideOpen, setIdeOpen] = useState(false);
 
   useEffect(() => {
     getProject(id);
@@ -112,6 +116,15 @@ const StudentProjectDetail = ({
             />
           </Box>
           <Box>
+            <Button
+              variant="contained"
+              color="primary"
+              startIcon={<CodeIcon />}
+              onClick={() => setIdeOpen(true)}
+              className={classes.actionButton}
+            >
+              Open in IDE
+            </Button>
             <Button
               variant="outlined"
               color="primary"
@@ -225,6 +238,19 @@ const StudentProjectDetail = ({
           </Box>
         )}
       </Paper>
+
+      {/* IDE Dialog */}
+      <Dialog
+        open={ideOpen}
+        onClose={() => setIdeOpen(false)}
+        fullScreen
+      >
+        <CodeEditor
+          projectId={id}
+          onClose={() => setIdeOpen(false)}
+          userRole="student"
+        />
+      </Dialog>
     </Container>
   );
 };

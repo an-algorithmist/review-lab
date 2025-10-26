@@ -17,16 +17,19 @@ import {
   Select,
   MenuItem,
   makeStyles,
-  CircularProgress
+  CircularProgress,
+  Dialog
 } from '@material-ui/core';
 import { 
   DescriptionOutlined as DescriptionIcon,
   CodeOutlined as TerminalIcon,
   CloudDownloadOutlined as DownloadIcon,
-  ArrowBackOutlined as BackIcon
+  ArrowBackOutlined as BackIcon,
+  Code as CodeIcon
 } from '@material-ui/icons';
 import { getProject, updateProject } from '../../redux/actions/projectActions';
 import { setAlert } from '../../redux/actions/alertActions';
+import CodeEditor from '../ide/CodeEditor';
 import moment from 'moment';
 
 const useStyles = makeStyles((theme) => ({
@@ -74,6 +77,7 @@ const AdminProjectDetail = ({
   const classes = useStyles();
   const { id } = useParams();
   const history = useHistory();
+  const [ideOpen, setIdeOpen] = useState(false);
   const [reviewData, setReviewData] = useState({
     status: '',
     reviewComments: ''
@@ -222,6 +226,16 @@ const AdminProjectDetail = ({
                 <Button
                   variant="contained"
                   color="primary"
+                  startIcon={<CodeIcon />}
+                  onClick={() => setIdeOpen(true)}
+                  fullWidth
+                  style={{ marginBottom: '8px' }}
+                >
+                  Open in IDE
+                </Button>
+                <Button
+                  variant="contained"
+                  color="primary"
                   startIcon={<TerminalIcon />}
                   component={RouterLink}
                   to={`/admin/terminal/${project._id}`}
@@ -303,6 +317,19 @@ const AdminProjectDetail = ({
           </Grid>
         </form>
       </Paper>
+
+      {/* IDE Dialog */}
+      <Dialog
+        open={ideOpen}
+        onClose={() => setIdeOpen(false)}
+        fullScreen
+      >
+        <CodeEditor
+          projectId={id}
+          onClose={() => setIdeOpen(false)}
+          userRole="admin"
+        />
+      </Dialog>
     </Container>
   );
 };
