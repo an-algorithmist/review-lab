@@ -37,13 +37,15 @@ cd APEX
 ### 2. Install dependencies
 
 ```bash
-# Install server dependencies
-npm install
+# Install all dependencies (server + client)
+npm run install:all
 
-# Install client dependencies
-cd client
-npm install
-cd ..
+# Or install separately:
+# Server dependencies
+npm install --prefix server
+
+# Client dependencies
+npm install --prefix client
 ```
 
 ### 3. Configure environment variables
@@ -54,25 +56,25 @@ cp .env.example .env
 
 Edit `.env` with your configuration (MongoDB URI, JWT secret, etc.)
 
-**For MongoDB Atlas Setup:** See [MongoDB Atlas Quick Start](MONGODB_ATLAS_QUICK_START.md) (Recommended - takes 15 minutes)
+**For MongoDB Atlas Setup:** See [MongoDB Atlas Quick Start](docs/mongodb/MONGODB_ATLAS_QUICK_START.md) (Recommended - takes 15 minutes)
 
 **For Local MongoDB:** Use `mongodb://localhost:27017/project-management`
 
 ### 4. Set up the database and create admin user
 
 ```bash
-node server/scripts/setup.js
+npm run setup
 ```
 
 ### 5. Run the application
 
 ```bash
-# Run both client and server
-npm run dev-full
+# Run both client and server (recommended)
+npm run dev:full
 
 # Or run separately:
 # Terminal 1 - Server
-npm run dev
+npm start
 
 # Terminal 2 - Client
 npm run client
@@ -85,23 +87,37 @@ The application will be available at:
 ## 📖 Documentation
 
 ### Setup Guides
-- **[Quick Start with MongoDB Atlas](MONGODB_ATLAS_QUICK_START.md)** - 15-minute setup guide (Recommended)
-- **[Detailed MongoDB Atlas Guide](MONGODB_ATLAS_SETUP_GUIDE.md)** - Complete setup with troubleshooting
-- **[Full Setup Guide](SETUP_GUIDE.md)** - Detailed local setup instructions
-- **[Quick Reference](QUICK_REFERENCE.md)** - Commands and API reference
+- **[Quick Start with MongoDB Atlas](docs/mongodb/MONGODB_ATLAS_QUICK_START.md)** - 15-minute setup guide (Recommended)
+- **[Detailed MongoDB Atlas Guide](docs/mongodb/MONGODB_ATLAS_SETUP_GUIDE.md)** - Complete setup with troubleshooting
+- **[Full Setup Guide](docs/SETUP_GUIDE.md)** - Detailed local setup instructions
+- **[Quick Reference](docs/QUICK_REFERENCE.md)** - Commands and API reference
 
 ### Additional Resources
-For detailed setup instructions, configuration options, and troubleshooting, please see the documentation links above.
+For detailed setup instructions, configuration options, and troubleshooting, please see the [docs/](docs/) directory.
 
 ## 🏗️ Project Structure
 
 ```
 APEX/
-├── client/           # React frontend application
-├── server/           # Express backend API
-├── docker/           # Docker configuration
-├── uploads/          # File uploads (created at runtime)
-└── docker-compose.yml # Docker Compose configuration
+├── client/              # React frontend application
+│   ├── src/            # Source files
+│   └── public/         # Static files
+├── server/              # Express backend API
+│   ├── config/         # Configuration files
+│   ├── controllers/    # Route controllers
+│   ├── middlewares/    # Custom middleware
+│   ├── models/         # MongoDB models
+│   ├── routes/         # API routes
+│   ├── scripts/        # Setup and utility scripts
+│   └── services/       # Business logic (Docker, Socket.IO)
+├── docs/                # Documentation
+│   ├── mongodb/        # MongoDB setup guides
+│   ├── docker/         # Docker configuration docs
+│   └── api/            # API documentation (future)
+├── scripts/             # Project setup scripts
+├── docker/              # Docker configuration files
+├── uploads/             # File uploads (created at runtime)
+└── docker-compose.yml   # Docker Compose configuration
 ```
 
 ## 🔑 Default Admin Credentials
@@ -139,7 +155,7 @@ This project is licensed under the ISC License - see the [LICENSE](LICENSE) file
 
 ## 📞 Support
 
-For detailed documentation and troubleshooting, see [SETUP_GUIDE.md](SETUP_GUIDE.md)
+For detailed documentation and troubleshooting, see [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)
 
 ## 👥 Authors
 
