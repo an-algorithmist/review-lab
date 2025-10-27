@@ -9,6 +9,16 @@ const TerminalSessionSchema = new mongoose.Schema({
   admin: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
+    required: false  // Not required since it could be a student
+  },
+  student: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: false  // Not required since it could be an admin
+  },
+  userRole: {
+    type: String,
+    enum: ['admin', 'student'],
     required: true
   },
   containerId: {

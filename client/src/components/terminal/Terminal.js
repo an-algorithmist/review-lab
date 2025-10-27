@@ -1,18 +1,21 @@
-import React, { useEffect, useRef, useState, useCallback } from "react"; // Added useCallback
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import PropTypes from "prop-types";
 import { connect } from "react-redux";
 import { useParams, useHistory } from "react-router-dom";
 import { Terminal as XTerminal } from "xterm";
 import { FitAddon } from "xterm-addon-fit";
 import io from "socket.io-client";
-import {
-  makeStyles,
-  Button,
-  Typography,
-  Paper,
-  // Grid,
-  CircularProgress,
-} from "@material-ui/core";
+import { 
+  Play, 
+  StopCircle, 
+  Download, 
+  FileText, 
+  ArrowLeft, 
+  Loader2,
+  Terminal as TerminalIcon,
+  User,
+  Layers
+} from 'lucide-react';
 import {
   startTerminal,
   terminateTerminal,
@@ -21,35 +24,6 @@ import {
 } from "../../redux/actions/terminalActions";
 import { getProject } from "../../redux/actions/projectActions";
 import "xterm/css/xterm.css";
-
-const useStyles = makeStyles((theme) => ({
-  root: {
-    padding: theme.spacing(4),
-  },
-  paper: {
-    padding: theme.spacing(2),
-    marginBottom: theme.spacing(2),
-  },
-  terminal: {
-    height: "400px",
-    backgroundColor: "#000",
-    borderRadius: theme.shape.borderRadius,
-    padding: theme.spacing(1),
-    marginTop: theme.spacing(2),
-    marginBottom: theme.spacing(2),
-  },
-  buttonContainer: {
-    display: "flex",
-    justifyContent: "space-between",
-    marginBottom: theme.spacing(2),
-  },
-  loadingContainer: {
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    height: "400px",
-  },
-}));
 
 const Terminal = ({
   auth: { user },
@@ -61,7 +35,6 @@ const Terminal = ({
   terminalDisconnected,
   getProject,
 }) => {
-  const classes = useStyles();
   const { projectId } = useParams();
   const history = useHistory();
   const terminalRef = useRef(null); // DOM element for xterm
@@ -425,84 +398,129 @@ const Terminal = ({
   // --- Render Logic ---
   if (projectLoading || !project) {
     return (
-      <div className={classes.root}>
-        <div className={classes.loadingContainer}>
-          <CircularProgress />
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-8">
+        <div className="flex items-center justify-center h-96">
+          <Loader2 className="w-12 h-12 text-blue-600 animate-spin" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className={classes.root}>
-      <Paper className={classes.paper}>
-        <Typography variant="h4" gutterBottom>
-          Project Terminal: {project.name}
-        </Typography>
-        <Typography variant="body1" gutterBottom>
-          Student: {project.student.username} ({project.student.rollNo})
-        </Typography>
-        <Typography variant="body2" gutterBottom>
-          Project Stack: {project.stack.join(", ")}
-        </Typography>
-
-        <div className={classes.buttonContainer}>
-          <div>
-            {/* Ensure button state reflects actual terminal presence */}
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleStartTerminal}
-              disabled={!!xtermRef.current || loading} // Disable if xterm exists or Redux state is loading
-              style={{ marginRight: "8px" }}
-            >
-              Launch Terminal
-            </Button>
-            <Button
-              variant="contained"
-              color="secondary"
-              onClick={handleTerminateTerminal}
-              disabled={!xtermRef.current} // Disable if xterm doesn't exist
-            >
-              Terminate Terminal
-            </Button>
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-8">
+      <div className="max-w-7xl mx-auto">
+        {/* Header Card */}
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+          {/* Title */}
+          <div className="flex items-center gap-3 mb-6">
+            <div className="p-3 bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl">
+              <TerminalIcon className="w-6 h-6 text-white" />
+            </div>
+            <div>
+              <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+                Project Terminal: {project.name}
+              </h1>
+            </div>
           </div>
-          <div>
-            <Button
-              variant="outlined"
-              onClick={() => downloadFile("zip")}
-              style={{ marginRight: "8px" }}
-            >
-              Download ZIP
-            </Button>
-            <Button variant="outlined" onClick={() => downloadFile("latex")}>
-              Download LaTeX
-            </Button>
+
+          {/* Project Info */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            <div className="flex items-center gap-3 p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl">
+              <User className="w-5 h-5 text-blue-600" />
+              <div>
+                <p className="text-sm text-gray-600">Student</p>
+                <p className="font-semibold text-gray-900">
+                  {project.student.username} ({project.student.rollNo})
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 p-4 bg-gradient-to-r from-purple-50 to-pink-50 rounded-xl">
+              <Layers className="w-5 h-5 text-purple-600" />
+              <div>
+                <p className="text-sm text-gray-600">Project Stack</p>
+                <p className="font-semibold text-gray-900">{project.stack.join(", ")}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex gap-3">
+              <button
+                onClick={handleStartTerminal}
+                disabled={!!xtermRef.current || loading}
+                className={`px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 ${
+                  !!xtermRef.current || loading
+                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                    : 'bg-gradient-to-r from-green-600 to-emerald-600 text-white hover:shadow-lg hover:scale-105'
+                }`}
+              >
+                <Play className="w-5 h-5" />
+                Launch Terminal
+              </button>
+              <button
+                onClick={handleTerminateTerminal}
+                disabled={!xtermRef.current}
+                className={`px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 ${
+                  !xtermRef.current
+                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                    : 'bg-gradient-to-r from-red-600 to-pink-600 text-white hover:shadow-lg hover:scale-105'
+                }`}
+              >
+                <StopCircle className="w-5 h-5" />
+                Terminate Terminal
+              </button>
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => downloadFile("zip")}
+                className="px-6 py-3 bg-white border-2 border-blue-600 text-blue-600 rounded-xl font-medium hover:bg-blue-50 transition-all duration-200 flex items-center gap-2"
+              >
+                <Download className="w-5 h-5" />
+                Download ZIP
+              </button>
+              <button
+                onClick={() => downloadFile("latex")}
+                className="px-6 py-3 bg-white border-2 border-purple-600 text-purple-600 rounded-xl font-medium hover:bg-purple-50 transition-all duration-200 flex items-center gap-2"
+              >
+                <FileText className="w-5 h-5" />
+                Download LaTeX
+              </button>
+            </div>
           </div>
         </div>
 
-        <Paper className={classes.terminal} ref={terminalRef}>
-          {" "}
-          {/* Attach ref directly */}
-          {/* Conditional rendering based on xtermRef existence might be simpler */}
-          {!xtermRef.current &&
-            !loading && ( // Show placeholder if not loading and no terminal instance
-              <div className={classes.loadingContainer}>
-                <Typography variant="body1">
+        {/* Terminal Card */}
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+          <div 
+            ref={terminalRef}
+            className="h-96 bg-black rounded-xl p-4 overflow-hidden"
+          >
+            {!xtermRef.current && !loading && (
+              <div className="flex items-center justify-center h-full">
+                <p className="text-gray-400 text-lg">
                   Click "Launch Terminal" to start a terminal session
-                </Typography>
+                </p>
               </div>
             )}
-          {/* The div for xterm is now the Paper itself via the ref */}
-        </Paper>
+          </div>
+        </div>
 
-        <Button
-          variant="contained"
-          onClick={() => history.push("/admin/projects")}
+        {/* Back Button */}
+        <button
+          onClick={() => {
+            if (history.location.state?.from === 'dashboard') {
+              history.push('/admin/dashboard');
+            } else {
+              history.push('/admin/dashboard');
+            }
+          }}
+          className="px-6 py-3 bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-xl font-medium hover:shadow-lg hover:scale-105 transition-all duration-200 flex items-center gap-2"
         >
-          Back to Projects
-        </Button>
-      </Paper>
+          <ArrowLeft className="w-5 h-5" />
+          Back to Dashboard
+        </button>
+      </div>
     </div>
   );
 };

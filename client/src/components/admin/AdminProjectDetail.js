@@ -12,7 +12,6 @@ import {
   User,
   BookOpen,
   Loader2,
-  X,
   Save
 } from 'lucide-react';
 import { getProject, updateProject } from '../../redux/actions/projectActions';
@@ -46,6 +45,17 @@ const AdminProjectDetail = ({
     status: '',
     reviewComments: ''
   });
+
+  // Determine where to navigate back based on previous location
+  const goBack = () => {
+    // Check if we came from admin dashboard or project list
+    if (history.location.state?.from === 'dashboard') {
+      history.push('/admin/dashboard');
+    } else {
+      // Default to dashboard to maintain consistency
+      history.push('/admin/dashboard');
+    }
+  };
 
   useEffect(() => {
     getProject(id);
@@ -87,7 +97,7 @@ const AdminProjectDetail = ({
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <button
-            onClick={() => history.goBack()}
+            onClick={goBack}
             className="flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-gray-300 text-gray-700 font-semibold hover:bg-white hover:shadow-md transition-all"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -259,27 +269,12 @@ const AdminProjectDetail = ({
 
         {/* IDE Modal */}
         {ideOpen && (
-          <div className="fixed inset-0 z-50 bg-black bg-opacity-50 backdrop-blur-sm">
-            <div className="h-full w-full bg-white">
-              <div className="h-full flex flex-col">
-                <div className="flex items-center justify-between p-4 border-b">
-                  <h3 className="text-xl font-bold text-gray-900">Code Editor</h3>
-                  <button
-                    onClick={() => setIdeOpen(false)}
-                    className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-                  >
-                    <X className="w-6 h-6 text-gray-600" />
-                  </button>
-                </div>
-                <div className="flex-1 overflow-hidden">
-                  <EnhancedCodeEditor
-                    projectId={id}
-                    onClose={() => setIdeOpen(false)}
-                    userRole="admin"
-                  />
-                </div>
-              </div>
-            </div>
+          <div className="fixed inset-0 z-50">
+            <EnhancedCodeEditor
+              projectId={id}
+              onClose={() => setIdeOpen(false)}
+              userRole="admin"
+            />
           </div>
         )}
       </div>

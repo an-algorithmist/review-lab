@@ -10,8 +10,7 @@ import {
   Code, 
   Loader2,
   Calendar,
-  FileText,
-  X
+  FileText
 } from 'lucide-react';
 import { getProject, deleteProject } from '../../redux/actions/projectActions';
 import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
@@ -204,22 +203,12 @@ const StudentProjectDetail = ({
 
       {/* IDE Modal */}
       {ideOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm">
-          <div className="fixed inset-0 bg-white">
-            <div className="absolute top-4 right-4 z-10">
-              <button
-                onClick={() => setIdeOpen(false)}
-                className="p-2 rounded-xl bg-red-600 text-white hover:bg-red-700 transition-colors shadow-lg"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
-            <EnhancedCodeEditor
-              projectId={id}
-              onClose={() => setIdeOpen(false)}
-              userRole="student"
-            />
-          </div>
+        <div className="fixed inset-0 z-50">
+          <EnhancedCodeEditor
+            projectId={id}
+            onClose={() => setIdeOpen(false)}
+            userRole="student"
+          />
         </div>
       )}
     </div>

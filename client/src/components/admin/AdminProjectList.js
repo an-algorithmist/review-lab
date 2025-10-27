@@ -3,7 +3,7 @@ import { connect } from 'react-redux';
 import PropTypes from 'prop-types';
 import { Link as RouterLink } from 'react-router-dom';
 import moment from 'moment';
-import { Search, Eye, Loader2, FolderOpen, TrendingUp, Clock, CheckCircle } from 'lucide-react';
+import { Search, Eye, Loader2, FolderOpen, TrendingUp, Clock, CheckCircle, Download, Terminal as TerminalIcon } from 'lucide-react';
 import { getAdminProjects } from '../../redux/actions/adminActions';
 
 const getStatusStyles = (status) => {
@@ -151,13 +151,36 @@ const AdminProjectList = ({ getAdminProjects, admin: { projects, stats, paginati
                         </span>
                       </td>
                       <td className="px-6 py-4 text-center">
-                        <RouterLink
-                          to={`/admin/projects/${project._id}`}
-                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-purple-600 text-white font-medium hover:bg-purple-700 transition-colors"
-                        >
-                          <Eye className="w-4 h-4" />
-                          Review
-                        </RouterLink>
+                        <div className="flex items-center justify-center gap-2">
+                          <RouterLink
+                            to={{
+                              pathname: `/admin/projects/${project._id}`,
+                              state: { from: 'projects' }
+                            }}
+                            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+                            title="View Details"
+                          >
+                            <Eye className="w-4 h-4" />
+                            <span className="text-sm font-medium">Review</span>
+                          </RouterLink>
+                          <a
+                            href={`/api/files/download/zip/${project._id}`}
+                            className="p-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
+                            title="Download ZIP"
+                          >
+                            <Download className="w-4 h-4" />
+                          </a>
+                          <RouterLink
+                            to={{
+                              pathname: `/admin/terminal/${project._id}`,
+                              state: { from: 'projects' }
+                            }}
+                            className="p-2 rounded-lg bg-purple-50 text-purple-600 hover:bg-purple-100 transition-colors"
+                            title="Launch Terminal"
+                          >
+                            <TerminalIcon className="w-4 h-4" />
+                          </RouterLink>
+                        </div>
                       </td>
                     </tr>
                   ))

@@ -156,9 +156,9 @@ const ensureDockerImage = async (imageName) => {
 };
 
 // Create and start a Docker container - Adapted for Windows path handling
-const startContainer = async (projectId, adminId) => {
+const startContainer = async (projectId, userId, userRole = 'admin') => {
   try {
-    console.log("Starting container for project:", projectId);
+    console.log(`Starting container for project: ${projectId} by ${userRole}: ${userId}`);
     const isDockerRunning = await checkDockerRunning();
     if (!isDockerRunning) {
       throw new Error(
@@ -220,13 +220,22 @@ const startContainer = async (projectId, adminId) => {
     // Start container
     await container.start();
 
-    // Create a terminal session record
-    const session = await TerminalSession.create({
+    // Create a terminal session record with appropriate user field
+    const sessionData = {
       project: projectId,
-      admin: adminId,
       containerId: container.id,
       status: "active",
-    });
+      userRole: userRole
+    };
+    
+    // Set either admin or student field based on role
+    if (userRole === 'admin') {
+      sessionData.admin = userId;
+    } else {
+      sessionData.student = userId;
+    }
+
+    const session = await TerminalSession.create(sessionData);
 
     return {
       sessionId: session._id,

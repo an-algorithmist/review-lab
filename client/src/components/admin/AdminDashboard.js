@@ -206,7 +206,10 @@ const AdminDashboard = ({
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-center gap-2">
                           <RouterLink
-                            to={`/admin/projects/${project._id}`}
+                            to={{
+                              pathname: `/admin/projects/${project._id}`,
+                              state: { from: 'dashboard' }
+                            }}
                             className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
                             title="View Details"
                           >
@@ -220,7 +223,10 @@ const AdminDashboard = ({
                             <Download className="w-4 h-4" />
                           </a>
                           <RouterLink
-                            to={`/admin/terminal/${project._id}`}
+                            to={{
+                              pathname: `/admin/terminal/${project._id}`,
+                              state: { from: 'dashboard' }
+                            }}
                             className="p-2 rounded-lg bg-purple-50 text-purple-600 hover:bg-purple-100 transition-colors"
                             title="Launch Terminal"
                           >

@@ -1,0 +1,158 @@
+const express = require('express');
+const router = express.Router();
+const { protect } = require('../middlewares/authMiddleware');
+const TerminalSession = require('../models/TerminalSession');
+const Project = require('../models/Project');
+const dockerService = require('../services/dockerService');
+
+// Middleware to verify student owns the project
+const verifyProjectOwnership = async (req, res, next) => {
+  try {
+    const project = await Project.findById(req.params.projectId);
+    
+    if (!project) {
+      return res.status(404).json({
+        success: false,
+        message: 'Project not found'
+      });
+    }
+    
+    // Check if user is the project owner
+    if (project.student.toString() !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only access terminals for your own projects'
+      });
+    }
+    
+    // Store project in request for use in next middleware
+    req.project = project;
+    next();
+  } catch (error) {
+    console.error('Project ownership verification error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error',
+      error: error.message
+    });
+  }
+};
+
+// @desc    Start a terminal session for student's project
+// @route   POST /api/student/terminal/:projectId/start
+// @access  Private (Student - own projects only)
+router.post('/terminal/:projectId/start', protect, verifyProjectOwnership, async (req, res) => {
+  try {
+    const { projectId } = req.params;
+
+    // Check Docker availability first
+    const isDockerRunning = await dockerService.checkDockerRunning();
+    if (!isDockerRunning) {
+      return res.status(500).json({
+        success: false,
+        message: 'Docker service unavailable. Please contact system administrator.'
+      });
+    }
+    
+    // Check if there's already an active session for this student/project
+    const existingSession = await TerminalSession.findOne({
+      project: projectId,
+      student: req.user.id,
+      status: 'active'
+    });
+    
+    if (existingSession) {
+      return res.status(200).json({
+        success: true,
+        message: 'Terminal session already exists',
+        data: {
+          sessionId: existingSession._id
+        }
+      });
+    }
+    
+    // Start new container and session
+    // Pass student ID instead of admin ID
+    const session = await dockerService.startContainer(projectId, req.user.id, 'student');
+    
+    res.status(201).json({
+      success: true,
+      message: 'Terminal session started successfully',
+      data: {
+        sessionId: session.sessionId
+      }
+    });
+  } catch (error) {
+    console.error('Student terminal session start error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to start terminal session',
+      stack: process.env.NODE_ENV === 'production' ? null : error.stack
+    });
+  }
+});
+
+// @desc    Terminate a terminal session for student
+// @route   POST /api/student/terminal/:sessionId/terminate
+// @access  Private (Student - own sessions only)
+router.post('/terminal/:sessionId/terminate', protect, async (req, res) => {
+  try {
+    const sessionId = req.params.sessionId;
+    
+    // Check if session exists and belongs to this student
+    const session = await TerminalSession.findOne({
+      _id: sessionId,
+      student: req.user.id
+    });
+    
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: 'Terminal session not found or access denied'
+      });
+    }
+    
+    // Terminate container
+    const result = await dockerService.terminateContainer(sessionId);
+    
+    res.status(200).json({
+      success: true,
+      message: result.message
+    });
+  } catch (error) {
+    console.error('Student terminal termination error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to terminate terminal session'
+    });
+  }
+});
+
+// @desc    Get active terminal sessions for student
+// @route   GET /api/student/terminal/sessions
+// @access  Private (Student - own sessions only)
+router.get('/terminal/sessions', protect, async (req, res) => {
+  try {
+    const sessions = await TerminalSession.find({
+      student: req.user.id,
+      status: 'active'
+    }).populate({
+      path: 'project',
+      select: 'name description status'
+    });
+    
+    res.status(200).json({
+      success: true,
+      count: sessions.length,
+      data: sessions
+    });
+  } catch (error) {
+    console.error('Get student sessions error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to get terminal sessions'
+    });
+  }
+});
+
+module.exports = router;

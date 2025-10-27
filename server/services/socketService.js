@@ -54,14 +54,14 @@ const setupSocketServer = (io) => {
         return next(new Error("Authentication error: User not found"));
       }
 
-      // Check if admin
-      if (user.role !== "admin") {
-        console.log(`[Auth] User ${user._id} is not admin`);
-        return next(new Error("Authorization error: Admin access required"));
+      // Allow both admin and student users for terminal access
+      if (user.role !== "admin" && user.role !== "student") {
+        console.log(`[Auth] User ${user._id} has invalid role: ${user.role}`);
+        return next(new Error("Authorization error: Invalid user role"));
       }
 
       // Add user to socket
-      console.log(`[Auth] Adding user ${user._id} to socket ${socket.id}`);
+      console.log(`[Auth] Socket ${socket.id} authenticated - User: ${user._id}, Role: ${user.role}`);
       socket.user = user;
       next();
     } catch (error) {
@@ -146,14 +146,23 @@ const setupSocketServer = (io) => {
         socket.disconnect();
         return;
       }
-      if (session.admin.toString() !== socket.user._id.toString()) {
+      
+      // Check if user owns this session (admin or student)
+      const isAdmin = session.admin && session.admin.toString() === socket.user._id.toString();
+      const isStudent = session.student && session.student.toString() === socket.user._id.toString();
+      
+      if (!isAdmin && !isStudent) {
         console.log(
-          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Unauthorized user ${socket.user._id} for session ${sessionId}`
+          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Unauthorized user ${socket.user._id} (${socket.user.role}) for session ${sessionId}`
         );
         socket.emit("error", { message: "Not authorized for this session" });
         socket.disconnect();
         return;
       }
+      
+      console.log(
+        `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - User ${socket.user._id} (${socket.user.role}) authorized for session ${sessionId}`
+      );
 
       // --- Call Setup Function ---
       // Pass the unique ID for logging this specific setup attempt
@@ -358,7 +367,7 @@ const setupTerminalSession = async (socket, sessionId, setupInstanceId) => {
     // --- Socket Event Listeners (Input, Resize) ---
     // (These are specific to the socket, so less prone to duplication issues if guard works)
     let lineBuffer = "";
-    socket.on("input", (data) => {
+    socket.on("terminal-input", (data) => {
       const inputTimestamp = new Date().toISOString();
       const currentInputSession = activeSessions.get(sessionId); // Check state before writing
       if (

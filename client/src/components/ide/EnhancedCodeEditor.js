@@ -1,33 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Editor from '@monaco-editor/react';
-import {
-  Box,
-  IconButton,
-  Typography,
-  Toolbar,
-  AppBar,
-  Tooltip,
-  Chip,
-  CircularProgress,
-  Tabs,
-  Tab,
-  Button,
-  ButtonGroup,
-  Paper,
-} from '@material-ui/core';
-import {
-  Save as SaveIcon,
-  Close as CloseIcon,
-  FolderOpen as FolderIcon,
-  Code as CodeIcon,
-  Computer as TerminalIcon,
-  Visibility as PreviewIcon,
-  PlayArrow as RunIcon,
-  GetApp as InstallIcon,
-  Stop as StopIcon,
-  Refresh as RefreshIcon,
-} from '@material-ui/icons';
-import { makeStyles } from '@material-ui/core/styles';
+import { 
+  Save, 
+  X, 
+  FolderOpen, 
+  Code, 
+  Terminal as TerminalIcon, 
+  Eye, 
+  Play, 
+  Download, 
+  StopCircle, 
+  RefreshCw,
+  Loader2,
+  FileCode
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
 import Split from 'react-split';
@@ -35,164 +21,6 @@ import { Terminal as XTerminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import io from 'socket.io-client';
 import 'xterm/css/xterm.css';
-
-const useStyles = makeStyles((theme) => ({
-  root: {
-    height: '100vh',
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: '#1e1e1e',
-  },
-  appBar: {
-    backgroundColor: '#2d2d30',
-  },
-  toolbar: {
-    minHeight: '48px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  titleSection: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(2),
-  },
-  tabsContainer: {
-    backgroundColor: '#2d2d30',
-    borderBottom: '1px solid #3e3e42',
-  },
-  tab: {
-    color: '#cccccc',
-    minHeight: '40px',
-    textTransform: 'none',
-    '&.Mui-selected': {
-      color: '#fff',
-    },
-  },
-  splitContainer: {
-    display: 'flex',
-    flex: 1,
-    overflow: 'hidden',
-  },
-  fileExplorer: {
-    backgroundColor: '#252526',
-    color: '#cccccc',
-    padding: theme.spacing(2),
-    overflowY: 'auto',
-    borderRight: '1px solid #3e3e42',
-  },
-  mainPanel: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: '#1e1e1e',
-  },
-  editorContainer: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: '#1e1e1e',
-  },
-  terminalContainer: {
-    flex: 1,
-    backgroundColor: '#000',
-    padding: theme.spacing(2),
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  terminalToolbar: {
-    display: 'flex',
-    gap: theme.spacing(1),
-    marginBottom: theme.spacing(2),
-    flexWrap: 'wrap',
-  },
-  quickActionButton: {
-    textTransform: 'none',
-    backgroundColor: '#007acc',
-    color: '#fff',
-    '&:hover': {
-      backgroundColor: '#005a9e',
-    },
-  },
-  terminal: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  previewContainer: {
-    flex: 1,
-    backgroundColor: '#fff',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  previewToolbar: {
-    backgroundColor: '#f3f3f3',
-    padding: theme.spacing(1),
-    borderBottom: '1px solid #ddd',
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-  },
-  previewFrame: {
-    flex: 1,
-    border: 'none',
-    width: '100%',
-    backgroundColor: '#fff',
-  },
-  fileItem: {
-    padding: theme.spacing(1),
-    cursor: 'pointer',
-    borderRadius: theme.spacing(0.5),
-    marginBottom: theme.spacing(0.5),
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-    '&:hover': {
-      backgroundColor: '#37373d',
-    },
-  },
-  fileItemActive: {
-    backgroundColor: '#094771',
-    '&:hover': {
-      backgroundColor: '#0e639c',
-    },
-  },
-  folderItem: {
-    paddingLeft: theme.spacing(2),
-  },
-  fileIcon: {
-    fontSize: '16px',
-  },
-  noFileSelected: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-    color: '#858585',
-  },
-  statusBar: {
-    backgroundColor: '#007acc',
-    color: '#fff',
-    padding: theme.spacing(0.5, 2),
-    display: 'flex',
-    justifyContent: 'space-between',
-    fontSize: '12px',
-  },
-  unsavedChip: {
-    backgroundColor: '#f48771',
-    color: '#fff',
-    height: '20px',
-  },
-  urlBar: {
-    flex: 1,
-    padding: theme.spacing(0.5, 1),
-    backgroundColor: '#fff',
-    border: '1px solid #ddd',
-    borderRadius: theme.spacing(0.5),
-    fontFamily: 'monospace',
-    fontSize: '14px',
-  },
-}));
 
 // Helper to detect file language
 const getLanguageFromFilename = (filename) => {
@@ -232,8 +60,6 @@ const getLanguageFromFilename = (filename) => {
 };
 
 const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
-  const classes = useStyles();
-  
   // File management states
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -253,6 +79,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const socketRef = useRef(null);
   const [terminalSessionId, setTerminalSessionId] = useState(null);
   const [terminalConnected, setTerminalConnected] = useState(false);
+  const inputBuffer = useRef(""); // Buffer for input characters
   
   // Preview states
   const [previewUrl, setPreviewUrl] = useState('');
@@ -348,20 +175,26 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     if (terminalConnected) return;
 
     try {
-      // Start terminal session
-      const res = await axios.post(`/api/admin/terminal/${projectId}/start`);
+      // Start terminal session - use correct endpoint based on user role
+      const endpoint = userRole === 'admin' 
+        ? `/api/admin/terminal/${projectId}/start`
+        : `/api/student/terminal/${projectId}/start`;
+      
+      const res = await axios.post(endpoint);
       const sessionId = res.data.data.sessionId;
       setTerminalSessionId(sessionId);
 
       // Initialize xterm
       const term = new XTerminal({
         cursorBlink: true,
+        cursorStyle: 'bar',
         fontSize: 14,
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',
         theme: {
           background: '#000000',
           foreground: '#ffffff',
         },
+        convertEol: true, // Convert \r\n to \n
       });
 
       const fitAddon = new FitAddon();
@@ -412,8 +245,49 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         setTerminalConnected(false);
       });
 
+      // Handle terminal input - ROBUST INPUT HANDLING (same as Terminal.js)
+      inputBuffer.current = ""; // Reset buffer
       term.onData((data) => {
-        socket.emit('input', data);
+        if (!socket.connected) {
+          console.warn('[Terminal Input] Input received but socket is not connected');
+          return;
+        }
+
+        const code = data.charCodeAt(0);
+        const timestamp = new Date().toLocaleTimeString();
+
+        if (data === "\r") {
+          // Enter key - send buffered command
+          console.log(`[Terminal Input ${timestamp}] Enter pressed. Sending buffer: "${inputBuffer.current}\\n"`);
+          socket.emit('terminal-input', inputBuffer.current + "\n");
+          // Local echo for Enter
+          term.write("\r\n");
+          inputBuffer.current = ""; // Clear buffer
+        } else if (data === "\x7F") {
+          // Backspace (DEL)
+          if (inputBuffer.current.length > 0) {
+            console.log(`[Terminal Input ${timestamp}] Backspace pressed`);
+            // Local echo for Backspace
+            term.write("\b \b");
+            // Remove last character from buffer
+            inputBuffer.current = inputBuffer.current.slice(0, -1);
+            // Send backspace to backend
+            socket.emit('terminal-input', data);
+          }
+        } else if (code < 32) {
+          // Control characters (Ctrl+C, Ctrl+D, etc.)
+          console.log(`[Terminal Input ${timestamp}] Control character (code: ${code}). Sending to backend`);
+          socket.emit('terminal-input', data);
+          // No local echo for control characters
+        } else if (code >= 32) {
+          // Printable characters
+          console.log(`[Terminal Input ${timestamp}] Printable character: '${data}'. Local echo + buffering`);
+          // LOCAL ECHO - show character immediately
+          term.write(data);
+          // Add to buffer
+          inputBuffer.current += data;
+          // Don't send yet - wait for Enter
+        }
       });
 
       socketRef.current = socket;
@@ -446,21 +320,29 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       xtermRef.current = null;
     }
     if (terminalSessionId) {
-      axios.post(`/api/admin/terminal/${terminalSessionId}/terminate`).catch(console.error);
+      // Use correct endpoint based on user role
+      const endpoint = userRole === 'admin' 
+        ? `/api/admin/terminal/${terminalSessionId}/terminate`
+        : `/api/student/terminal/${terminalSessionId}/terminate`;
+      axios.post(endpoint).catch(console.error);
     }
+    // Reset input buffer
+    inputBuffer.current = "";
     setTerminalConnected(false);
     setTerminalSessionId(null);
   };
 
   const handleTerminalCommand = (command) => {
-    if (!terminalConnected) {
+    if (!terminalConnected || !socketRef.current || !socketRef.current.connected) {
       toast.error('Terminal not connected');
       return;
     }
+    // Echo command locally
     if (xtermRef.current) {
-      // Send command through socket
-      socketRef.current.emit('terminal-input', command + '\r');
+      xtermRef.current.write(command + '\r\n');
     }
+    // Send command with newline
+    socketRef.current.emit('terminal-input', command + '\n');
   };
 
   // Quick action commands
@@ -471,10 +353,10 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     
     if (hasPackageJson) {
       handleTerminalCommand('npm install');
-      toast.info('Installing npm packages...');
+      toast.success('Installing npm packages...');
     } else if (hasRequirements) {
       handleTerminalCommand('pip install -r requirements.txt');
-      toast.info('Installing Python packages...');
+      toast.success('Installing Python packages...');
     } else {
       toast.error('No package.json or requirements.txt found');
     }
@@ -485,7 +367,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     
     if (hasPackageJson) {
       handleTerminalCommand('npm start');
-      toast.info('Starting development server...');
+      toast.success('Starting development server...');
       // Set preview URL after a delay
       setTimeout(() => {
         setPreviewUrl(`/api/proxy/${projectId}/${previewPort}`);
@@ -497,7 +379,16 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   const handleStopServer = () => {
     handleTerminalCommand('\x03'); // Ctrl+C
-    toast.info('Stopping server...');
+    toast.success('Stopping server...');
+  };
+
+  const handleTerminateTerminal = () => {
+    if (!terminalConnected) {
+      toast.error('Terminal not connected');
+      return;
+    }
+    cleanupTerminal();
+    toast.success('Terminal session terminated');
   };
 
   const refreshPreview = () => {
@@ -520,73 +411,105 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   const renderFileTree = (fileList) => {
     return fileList.map((file, index) => (
-      <Box
+      <div
         key={index}
-        className={`${classes.fileItem} ${
-          selectedFile?.path === file.path ? classes.fileItemActive : ''
+        className={`p-3 cursor-pointer rounded-lg mb-2 flex items-center gap-3 transition-all duration-200 ${
+          selectedFile?.path === file.path 
+            ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-lg' 
+            : 'hover:bg-gray-700'
         }`}
         onClick={() => loadFileContent(file)}
       >
-        <CodeIcon className={classes.fileIcon} />
-        <Typography variant="body2">{file.name}</Typography>
-        <Typography variant="caption" style={{ marginLeft: 'auto', color: '#858585' }}>
+        <FileCode className="w-4 h-4 flex-shrink-0" />
+        <span className="text-sm flex-1 truncate">{file.name}</span>
+        <span className="text-xs text-gray-400">
           {(file.size / 1024).toFixed(1)} KB
-        </Typography>
-      </Box>
+        </span>
+      </div>
     ));
   };
 
   return (
-    <Box className={classes.root}>
-      {/* App Bar */}
-      <AppBar position="static" className={classes.appBar} elevation={0}>
-        <Toolbar className={classes.toolbar}>
-          <Box className={classes.titleSection}>
-            <FolderIcon />
-            <Typography variant="h6">Project IDE</Typography>
+    <div className="fixed inset-0 z-50 h-screen flex flex-col bg-gray-900">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-gray-800 to-gray-900 border-b border-gray-700">
+        <div className="h-12 px-6 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <FolderOpen className="w-5 h-5 text-blue-400" />
+            <h1 className="text-lg font-semibold text-white">Project IDE</h1>
             {isModified && (
-              <Chip
-                label="Modified"
-                size="small"
-                className={classes.unsavedChip}
-              />
+              <span className="px-3 py-1 text-xs font-medium bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-full shadow-lg">
+                Modified • Unsaved Changes
+              </span>
             )}
-          </Box>
-          <Box>
-            <Tooltip title="Save (Ctrl+S)">
-              <IconButton
-                color="inherit"
-                onClick={saveFile}
-                disabled={!selectedFile || saving || !isModified}
-              >
-                {saving ? <CircularProgress size={24} color="inherit" /> : <SaveIcon />}
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Close">
-              <IconButton color="inherit" onClick={onClose}>
-                <CloseIcon />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        </Toolbar>
-      </AppBar>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={saveFile}
+              disabled={!selectedFile || saving || !isModified}
+              className={`px-4 py-2 rounded-lg transition-all duration-200 flex items-center gap-2 ${
+                !selectedFile || saving || !isModified
+                  ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-green-600 to-emerald-600 text-white hover:shadow-lg hover:scale-105'
+              }`}
+              title="Save (Ctrl+S)"
+            >
+              {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
+              <span className="text-sm font-medium">Save</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-red-600 to-pink-600 text-white hover:shadow-lg hover:scale-105 transition-all duration-200 flex items-center gap-2"
+              title="Close IDE"
+            >
+              <X className="w-5 h-5" />
+              <span className="text-sm font-medium">Close</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* Tabs */}
-      <Box className={classes.tabsContainer}>
-        <Tabs
-          value={currentTab}
-          onChange={handleTabChange}
-          indicatorColor="primary"
-          textColor="primary"
-        >
-          <Tab icon={<CodeIcon />} label="Editor" className={classes.tab} />
-          <Tab icon={<TerminalIcon />} label="Terminal" className={classes.tab} />
-          <Tab icon={<PreviewIcon />} label="Preview" className={classes.tab} />
-        </Tabs>
-      </Box>
+      <div className="bg-gray-800 border-b border-gray-700">
+        <div className="flex">
+          <button
+            className={`px-6 py-3 flex items-center gap-2 font-medium transition-all duration-200 ${
+              currentTab === 0
+                ? 'text-white border-b-2 border-blue-500 bg-gray-900'
+                : 'text-gray-400 hover:text-white hover:bg-gray-700'
+            }`}
+            onClick={() => handleTabChange(null, 0)}
+          >
+            <Code className="w-4 h-4" />
+            <span>Editor</span>
+          </button>
+          <button
+            className={`px-6 py-3 flex items-center gap-2 font-medium transition-all duration-200 ${
+              currentTab === 1
+                ? 'text-white border-b-2 border-blue-500 bg-gray-900'
+                : 'text-gray-400 hover:text-white hover:bg-gray-700'
+            }`}
+            onClick={() => handleTabChange(null, 1)}
+          >
+            <TerminalIcon className="w-4 h-4" />
+            <span>Terminal</span>
+          </button>
+          <button
+            className={`px-6 py-3 flex items-center gap-2 font-medium transition-all duration-200 ${
+              currentTab === 2
+                ? 'text-white border-b-2 border-blue-500 bg-gray-900'
+                : 'text-gray-400 hover:text-white hover:bg-gray-700'
+            }`}
+            onClick={() => handleTabChange(null, 2)}
+          >
+            <Eye className="w-4 h-4" />
+            <span>Preview</span>
+          </button>
+        </div>
+      </div>
 
       {/* Main Content */}
-      <Box className={classes.splitContainer}>
+      <div className="flex flex-1 overflow-hidden">
         <Split
           sizes={[20, 80]}
           minSize={150}
@@ -597,25 +520,25 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           dragInterval={1}
           direction="horizontal"
           cursor="col-resize"
-          className={classes.splitContainer}
+          className="flex flex-1"
         >
           {/* File Explorer */}
-          <Box className={classes.fileExplorer}>
-            <Typography variant="subtitle1" style={{ marginBottom: '16px', fontWeight: 'bold' }}>
-              Files
-            </Typography>
+          <div className="bg-gray-800 text-gray-300 p-4 overflow-y-auto border-r border-gray-700">
+            <h2 className="text-sm font-bold mb-4 text-white">Files</h2>
             {loading ? (
-              <CircularProgress size={24} style={{ color: '#007acc' }} />
+              <div className="flex justify-center">
+                <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
+              </div>
             ) : (
               renderFileTree(files)
             )}
-          </Box>
+          </div>
 
           {/* Main Panel */}
-          <Box className={classes.mainPanel}>
+          <div className="flex-1 flex flex-col bg-gray-900">
             {/* Editor Tab */}
             {currentTab === 0 && (
-              <Box className={classes.editorContainer}>
+              <div className="flex-1 flex flex-col">
                 {selectedFile ? (
                   <>
                     <Editor
@@ -626,129 +549,184 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                       theme="vs-dark"
                       options={{
                         fontSize: 14,
+                        fontFamily: 'Fira Code, Menlo, Monaco, "Courier New", monospace',
+                        fontLigatures: true,
                         minimap: { enabled: true },
                         scrollBeyondLastLine: false,
                         wordWrap: 'on',
                         automaticLayout: true,
+                        // IntelliSense and autocomplete
+                        suggestOnTriggerCharacters: true,
+                        quickSuggestions: {
+                          other: true,
+                          comments: true,
+                          strings: true
+                        },
+                        parameterHints: {
+                          enabled: true
+                        },
+                        suggestSelection: 'recentlyUsed',
+                        tabCompletion: 'on',
+                        wordBasedSuggestions: true,
+                        // Code formatting
+                        formatOnPaste: true,
+                        formatOnType: true,
+                        autoClosingBrackets: 'always',
+                        autoClosingQuotes: 'always',
+                        autoClosingOvertype: 'always',
+                        autoIndent: 'full',
+                        // Code navigation
+                        definitionLinkOpensInPeek: false,
+                        gotoLocation: {
+                          multipleReferences: 'goto',
+                          multipleDefinitions: 'goto',
+                          multipleDeclarations: 'goto',
+                          multipleImplementations: 'goto'
+                        },
+                        // Editor appearance
+                        lineNumbers: 'on',
+                        renderLineHighlight: 'all',
+                        renderWhitespace: 'selection',
+                        cursorBlinking: 'smooth',
+                        cursorSmoothCaretAnimation: true,
+                        smoothScrolling: true,
+                        // Bracket matching
+                        matchBrackets: 'always',
+                        bracketPairColorization: {
+                          enabled: true
+                        },
+                        // Code folding
+                        folding: true,
+                        foldingStrategy: 'indentation',
+                        showFoldingControls: 'always',
+                        // Snippets
+                        snippetSuggestions: 'top',
+                        tabSize: 2,
+                        insertSpaces: true,
+                        detectIndentation: true,
                       }}
                     />
-                    <Box className={classes.statusBar}>
-                      <Typography variant="caption">
+                    <div className="bg-blue-600 text-white px-4 py-2 flex justify-between text-xs">
+                      <span>
                         {selectedFile.name} | UTF-8 | {getLanguageFromFilename(selectedFile.name)}
-                      </Typography>
-                      <Typography variant="caption">
-                        {isModified ? 'Modified' : 'Saved'}
-                      </Typography>
-                    </Box>
+                      </span>
+                      <span>
+                        {isModified ? '● Modified' : '✓ Saved'}
+                      </span>
+                    </div>
                   </>
                 ) : (
-                  <Box className={classes.noFileSelected}>
-                    <FolderIcon style={{ fontSize: 64, marginBottom: 16 }} />
-                    <Typography variant="h6">No file selected</Typography>
-                    <Typography variant="body2">
+                  <div className="flex-1 flex flex-col items-center justify-center text-gray-500">
+                    <FolderOpen className="w-16 h-16 mb-4" />
+                    <h3 className="text-xl font-semibold mb-2">No file selected</h3>
+                    <p className="text-sm">
                       Select a file from the explorer to start editing
-                    </Typography>
-                  </Box>
+                    </p>
+                  </div>
                 )}
-              </Box>
+              </div>
             )}
 
             {/* Terminal Tab */}
             {currentTab === 1 && (
-              <Box className={classes.terminalContainer}>
-                <Box className={classes.terminalToolbar}>
-                  <Typography variant="subtitle1" style={{ color: '#fff', marginRight: 'auto' }}>
-                    Integrated Terminal
-                  </Typography>
-                  <ButtonGroup size="small">
-                    <Button
-                      className={classes.quickActionButton}
-                      startIcon={<InstallIcon />}
+              <div className="flex-1 flex flex-col bg-black p-4">
+                <div className="flex items-center gap-2 mb-4 flex-wrap">
+                  <h3 className="text-white font-semibold mr-auto">Integrated Terminal</h3>
+                  <div className="flex gap-2">
+                    <button
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
                       onClick={handleInstallDependencies}
                       disabled={!terminalConnected}
                     >
+                      <Download className="w-4 h-4" />
                       Install Packages
-                    </Button>
-                    <Button
-                      className={classes.quickActionButton}
-                      startIcon={<RunIcon />}
+                    </button>
+                    <button
+                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
                       onClick={handleStartServer}
                       disabled={!terminalConnected}
                     >
+                      <Play className="w-4 h-4" />
                       Start Server
-                    </Button>
-                    <Button
-                      className={classes.quickActionButton}
-                      startIcon={<StopIcon />}
+                    </button>
+                    <button
+                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
                       onClick={handleStopServer}
                       disabled={!terminalConnected}
                     >
-                      Stop
-                    </Button>
-                  </ButtonGroup>
-                </Box>
-                <Paper className={classes.terminal} ref={terminalRef} elevation={0} />
+                      <StopCircle className="w-4 h-4" />
+                      Stop Process
+                    </button>
+                    <button
+                      className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
+                      onClick={handleTerminateTerminal}
+                      disabled={!terminalConnected}
+                    >
+                      <X className="w-4 h-4" />
+                      Close Terminal
+                    </button>
+                  </div>
+                </div>
+                <div className="flex-1 bg-black rounded-lg" ref={terminalRef} />
                 {!terminalConnected && (
-                  <Box style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}>
-                    <CircularProgress style={{ color: '#007acc' }} />
-                    <Typography variant="body2" style={{ color: '#858585', marginTop: 8 }}>
+                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+                    <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-2" />
+                    <p className="text-gray-500 text-sm">
                       Connecting to terminal...
-                    </Typography>
-                  </Box>
+                    </p>
+                  </div>
                 )}
-              </Box>
+              </div>
             )}
 
             {/* Preview Tab */}
             {currentTab === 2 && (
-              <Box className={classes.previewContainer}>
-                <Box className={classes.previewToolbar}>
-                  <Typography variant="body2" style={{ marginRight: 8 }}>
-                    Preview:
-                  </Typography>
+              <div className="flex-1 flex flex-col bg-white">
+                <div className="bg-gray-100 p-2 border-b border-gray-300 flex items-center gap-2">
+                  <span className="text-sm font-medium text-gray-700">Preview:</span>
                   <input
                     type="text"
-                    className={classes.urlBar}
+                    className="flex-1 px-3 py-1 bg-white border border-gray-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
                     value={previewUrl || `http://localhost:${previewPort}`}
                     onChange={(e) => setPreviewUrl(e.target.value)}
                     placeholder="http://localhost:3000"
                   />
-                  <Tooltip title="Refresh">
-                    <IconButton size="small" onClick={refreshPreview}>
-                      <RefreshIcon />
-                    </IconButton>
-                  </Tooltip>
-                </Box>
+                  <button
+                    onClick={refreshPreview}
+                    className="p-2 rounded-lg hover:bg-gray-200 transition-colors"
+                    title="Refresh"
+                  >
+                    <RefreshCw className="w-4 h-4 text-gray-700" />
+                  </button>
+                </div>
                 {previewUrl ? (
                   <iframe
                     ref={iframeRef}
                     src={previewUrl}
-                    className={classes.previewFrame}
+                    className="flex-1 border-0 w-full bg-white"
                     title="Live Preview"
                   />
                 ) : (
-                  <Box className={classes.noFileSelected}>
-                    <PreviewIcon style={{ fontSize: 64, marginBottom: 16 }} />
-                    <Typography variant="h6">No Preview Available</Typography>
-                    <Typography variant="body2">
+                  <div className="flex-1 flex flex-col items-center justify-center text-gray-500">
+                    <Eye className="w-16 h-16 mb-4" />
+                    <h3 className="text-xl font-semibold mb-2">No Preview Available</h3>
+                    <p className="text-sm mb-4">
                       Start your development server first using the Terminal tab
-                    </Typography>
-                    <Button
-                      variant="contained"
-                      color="primary"
-                      style={{ marginTop: 16 }}
+                    </p>
+                    <button
                       onClick={() => setCurrentTab(1)}
+                      className="px-6 py-2 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:shadow-lg transition-all duration-200"
                     >
                       Go to Terminal
-                    </Button>
-                  </Box>
+                    </button>
+                  </div>
                 )}
-              </Box>
+              </div>
             )}
-          </Box>
+          </div>
         </Split>
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
 };
 
