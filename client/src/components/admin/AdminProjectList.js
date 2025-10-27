@@ -3,273 +3,202 @@ import { connect } from 'react-redux';
 import PropTypes from 'prop-types';
 import { Link as RouterLink } from 'react-router-dom';
 import moment from 'moment';
-import {
-  Container,
-  Typography,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Button,
-  Chip,
-  Box,
-  Grid,
-  TextField,
-  MenuItem,
-  TablePagination,
-  CircularProgress,
-  makeStyles
-} from '@material-ui/core';
+import { Search, Eye, Loader2, FolderOpen, TrendingUp, Clock, CheckCircle } from 'lucide-react';
 import { getAdminProjects } from '../../redux/actions/adminActions';
 
-const useStyles = makeStyles((theme) => ({
-  root: {
-    padding: theme.spacing(4)
-  },
-  paper: {
-    padding: theme.spacing(3)
-  },
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing(3)
-  },
-  tableContainer: {
-    marginTop: theme.spacing(3)
-  },
-  statusPending: {
-    backgroundColor: theme.palette.warning.light
-  },
-  statusApproved: {
-    backgroundColor: theme.palette.success.light
-  },
-  statusRejected: {
-    backgroundColor: theme.palette.error.light
-  },
-  statusReviewed: {
-    backgroundColor: theme.palette.info.light
-  },
-  filterBox: {
-    marginBottom: theme.spacing(3)
-  },
-  searchField: {
-    minWidth: 200
-  },
-  statusField: {
-    minWidth: 150
-  },
-  loadingContainer: {
-    display: 'flex',
-    justifyContent: 'center',
-    padding: theme.spacing(4)
-  },
-  statsBox: {
-    marginBottom: theme.spacing(3)
-  },
-  statsPaper: {
-    padding: theme.spacing(2),
-    textAlign: 'center',
-    height: '100%'
+const getStatusStyles = (status) => {
+  switch (status) {
+    case 'submitted':
+      return 'bg-blue-100 text-blue-800 border-blue-200';
+    case 'reviewed':
+      return 'bg-green-100 text-green-800 border-green-200';
+    case 'pending':
+      return 'bg-yellow-100 text-yellow-800 border-yellow-200';
+    case 'approved':
+      return 'bg-green-100 text-green-800 border-green-200';
+    case 'rejected':
+      return 'bg-red-100 text-red-800 border-red-200';
+    default:
+      return 'bg-gray-100 text-gray-800 border-gray-200';
   }
-}));
+};
 
 const AdminProjectList = ({ getAdminProjects, admin: { projects, stats, pagination, loading } }) => {
-  const classes = useStyles();
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const rowsPerPage = 10; // Fixed rows per page
 
   useEffect(() => {
-    getAdminProjects(page + 1, rowsPerPage, status, search);
+    getAdminProjects(page, rowsPerPage, status, search);
   }, [getAdminProjects, page, rowsPerPage, status, search]);
 
-  const handleChangePage = (event, newPage) => {
+  const handleChangePage = (newPage) => {
     setPage(newPage);
   };
 
-  const handleChangeRowsPerPage = (event) => {
-    setRowsPerPage(parseInt(event.target.value, 10));
-    setPage(0);
-  };
-
-  const handleStatusChange = (event) => {
-    setStatus(event.target.value);
-    setPage(0);
-  };
-
-  const handleSearchChange = (event) => {
-    setSearch(event.target.value);
-    setPage(0);
+  const handleSearch = (e) => {
+    e.preventDefault();
+    setPage(1);
   };
 
   if (loading) {
     return (
-      <Container className={classes.root}>
-        <div className={classes.loadingContainer}>
-          <CircularProgress />
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-purple-50 to-pink-50 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="w-12 h-12 text-purple-600 animate-spin" />
+          <p className="text-gray-600 font-medium">Loading projects...</p>
         </div>
-      </Container>
+      </div>
     );
   }
 
   return (
-    <Container className={classes.root}>
-      <div className={classes.header}>
-        <Typography variant="h4">Project Management</Typography>
-      </div>
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-purple-50 to-pink-50 py-8 px-4">
+      <div className="max-w-7xl mx-auto">
+        <h1 className="text-4xl font-bold text-gray-900 mb-8">Project Review List</h1>
 
-      {stats && (
-        <Box className={classes.statsBox}>
-          <Grid container spacing={3}>
-            <Grid item xs={12} sm={3}>
-              <Paper className={classes.statsPaper} elevation={3}>
-                <Typography variant="h5" color="primary">
-                  {stats.total || 0}
-                </Typography>
-                <Typography variant="body1">Total Projects</Typography>
-              </Paper>
-            </Grid>
-            <Grid item xs={12} sm={3}>
-              <Paper className={classes.statsPaper} elevation={3}>
-                <Typography variant="h5" style={{ color: '#f9a825' }}>
-                  {stats.pending || 0}
-                </Typography>
-                <Typography variant="body1">Pending Review</Typography>
-              </Paper>
-            </Grid>
-            <Grid item xs={12} sm={3}>
-              <Paper className={classes.statsPaper} elevation={3}>
-                <Typography variant="h5" color="secondary">
-                  {stats.approved || 0}
-                </Typography>
-                <Typography variant="body1">Approved</Typography>
-              </Paper>
-            </Grid>
-            <Grid item xs={12} sm={3}>
-              <Paper className={classes.statsPaper} elevation={3}>
-                <Typography variant="h5" color="error">
-                  {stats.rejected || 0}
-                </Typography>
-                <Typography variant="body1">Rejected</Typography>
-              </Paper>
-            </Grid>
-          </Grid>
-        </Box>
-      )}
+        {/* Stats */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100">
+            <div className="flex items-center justify-between mb-2">
+              <FolderOpen className="w-8 h-8 text-blue-600" />
+              <TrendingUp className="w-5 h-5 text-green-500" />
+            </div>
+            <p className="text-sm text-gray-600">Total</p>
+            <p className="text-3xl font-bold text-gray-900">{stats?.total || 0}</p>
+          </div>
+          <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100">
+            <Clock className="w-8 h-8 text-yellow-600 mb-2" />
+            <p className="text-sm text-gray-600">Pending</p>
+            <p className="text-3xl font-bold text-yellow-600">{stats?.pending || 0}</p>
+          </div>
+          <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100">
+            <CheckCircle className="w-8 h-8 text-blue-600 mb-2" />
+            <p className="text-sm text-gray-600">Submitted</p>
+            <p className="text-3xl font-bold text-blue-600">{stats?.submitted || 0}</p>
+          </div>
+          <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100">
+            <CheckCircle className="w-8 h-8 text-green-600 mb-2" />
+            <p className="text-sm text-gray-600">Reviewed</p>
+            <p className="text-3xl font-bold text-green-600">{stats?.reviewed || 0}</p>
+          </div>
+        </div>
 
-      <Paper className={classes.paper}>
-        <Box className={classes.filterBox}>
-          <Grid container spacing={2}>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                className={classes.searchField}
-                label="Search Projects"
-                variant="outlined"
-                size="small"
+        {/* Search & Filter */}
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8 border border-gray-100">
+          <form onSubmit={handleSearch} className="grid md:grid-cols-12 gap-4">
+            <div className="md:col-span-6 relative">
+              <input
+                type="text"
+                placeholder="Search projects..."
                 value={search}
-                onChange={handleSearchChange}
-                fullWidth
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-12 pr-4 py-3 rounded-xl border-2 border-gray-200 focus:border-purple-500 focus:outline-none"
               />
-            </Grid>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                select
-                className={classes.statusField}
-                label="Filter by Status"
-                variant="outlined"
-                size="small"
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+            </div>
+            <div className="md:col-span-4">
+              <select
                 value={status}
-                onChange={handleStatusChange}
-                fullWidth
+                onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+                className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-purple-500 focus:outline-none bg-white"
               >
-                <MenuItem value="">All Statuses</MenuItem>
-                <MenuItem value="pending">Pending</MenuItem>
-                <MenuItem value="approved">Approved</MenuItem>
-                <MenuItem value="rejected">Rejected</MenuItem>
-                <MenuItem value="reviewed">Reviewed</MenuItem>
-              </TextField>
-            </Grid>
-          </Grid>
-        </Box>
+                <option value="">All Statuses</option>
+                <option value="pending">Pending</option>
+                <option value="submitted">Submitted</option>
+                <option value="reviewed">Reviewed</option>
+              </select>
+            </div>
+            <div className="md:col-span-2">
+              <button
+                type="submit"
+                className="w-full px-4 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white font-semibold hover:shadow-lg transition-all"
+              >
+                Search
+              </button>
+            </div>
+          </form>
+        </div>
 
-        <TableContainer component={Paper} className={classes.tableContainer}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Project Name</TableCell>
-                <TableCell>Student</TableCell>
-                <TableCell>Submission Date</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell>Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {projects.length > 0 ? (
-                projects.map((project) => (
-                  <TableRow key={project._id}>
-                    <TableCell>{project.name}</TableCell>
-                    <TableCell>
-                      {project.student ? project.student.username : 'Unknown'}
-                    </TableCell>
-                    <TableCell>
-                      {moment(project.createdAt).format('MMMM D, YYYY')}
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={project.status.charAt(0).toUpperCase() + project.status.slice(1)}
-                        className={
-                          project.status === 'pending'
-                            ? classes.statusPending
-                            : project.status === 'approved'
-                            ? classes.statusApproved
-                            : project.status === 'rejected'
-                            ? classes.statusRejected
-                            : classes.statusReviewed
-                        }
-                        size="small"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        variant="contained"
-                        color="primary"
-                        size="small"
-                        component={RouterLink}
-                        to={`/admin/projects/${project._id}`}
-                      >
-                        Review
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={5} align="center">
-                    No projects found
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-          {pagination && (
-            <TablePagination
-              rowsPerPageOptions={[5, 10, 25]}
-              component="div"
-              count={pagination.total}
-              rowsPerPage={rowsPerPage}
-              page={page}
-              onPageChange={handleChangePage}
-              onRowsPerPageChange={handleChangeRowsPerPage}
-            />
+        {/* Projects Table */}
+        <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-100">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
+                <tr>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">Project Name</th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">Student</th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">Submission Date</th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">Status</th>
+                  <th className="px-6 py-4 text-center text-sm font-semibold text-gray-700">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {projects && projects.length > 0 ? (
+                  projects.map((project) => (
+                    <tr key={project._id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-6 py-4 font-medium text-gray-900">{project.name}</td>
+                      <td className="px-6 py-4 text-gray-600">
+                        {project.student ? project.student.username : 'Unknown'}
+                      </td>
+                      <td className="px-6 py-4 text-gray-600">
+                        {moment(project.createdAt).format('MMM D, YYYY')}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-flex px-3 py-1 rounded-full text-xs font-semibold border ${getStatusStyles(project.status)}`}>
+                          {project.status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                        <RouterLink
+                          to={`/admin/projects/${project._id}`}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-purple-600 text-white font-medium hover:bg-purple-700 transition-colors"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Review
+                        </RouterLink>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan="5" className="px-6 py-12 text-center text-gray-500">
+                      No projects found
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          {pagination && pagination.pages > 1 && (
+            <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200">
+              <p className="text-sm text-gray-600">
+                Showing {((page - 1) * rowsPerPage) + 1} to {Math.min(page * rowsPerPage, pagination.total)} of {pagination.total}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  disabled={page === 1}
+                  onClick={() => handleChangePage(page - 1)}
+                  className="px-4 py-2 rounded-lg border-2 border-gray-300 text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Previous
+                </button>
+                <button
+                  disabled={page === pagination.pages}
+                  onClick={() => handleChangePage(page + 1)}
+                  className="px-4 py-2 rounded-lg border-2 border-gray-300 text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           )}
-        </TableContainer>
-      </Paper>
-    </Container>
+        </div>
+      </div>
+    </div>
   );
 };
 

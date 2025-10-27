@@ -1,61 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import { connect } from 'react-redux';
-import { useParams, /*useHistory*/Link as RouterLink } from 'react-router-dom';
+import { useParams, Link as RouterLink } from 'react-router-dom';
 import PropTypes from 'prop-types';
-import {
-  Container,
-  Typography,
-  Button,
-  Paper,
-  Grid,
-  Box,
-  Chip,
-  Divider,
-  makeStyles,
-  CircularProgress,
-  Dialog
-} from '@material-ui/core';
 import { 
-  EditOutlined as EditIcon,
-  CloudDownloadOutlined as DownloadIcon,
-  ArrowBackOutlined as BackIcon,
-  DeleteOutlined as DeleteIcon,
-  Code as CodeIcon
-} from '@material-ui/icons';
+  Edit, 
+  Download, 
+  ArrowLeft, 
+  Trash2, 
+  Code, 
+  Loader2,
+  Calendar,
+  FileText,
+  X
+} from 'lucide-react';
 import { getProject, deleteProject } from '../../redux/actions/projectActions';
 import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
 import moment from 'moment';
 
-const useStyles = makeStyles((theme) => ({
-  root: {
-    padding: theme.spacing(4),
-  },
-  paper: {
-    padding: theme.spacing(3),
-    marginBottom: theme.spacing(3),
-  },
-  headerAction: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing(3),
-  },
-  divider: {
-    margin: theme.spacing(2, 0),
-  },
-  chip: {
-    margin: theme.spacing(0.5),
-  },
-  actionButton: {
-    marginRight: theme.spacing(1),
-  },
-  reviewSection: {
-    marginTop: theme.spacing(3),
-    padding: theme.spacing(2),
-    backgroundColor: theme.palette.grey[100],
-    borderRadius: theme.shape.borderRadius,
+const getStatusStyles = (status) => {
+  switch (status) {
+    case 'submitted':
+      return 'bg-blue-100 text-blue-800 border-blue-200';
+    case 'reviewed':
+      return 'bg-green-100 text-green-800 border-green-200';
+    case 'pending':
+      return 'bg-yellow-100 text-yellow-800 border-yellow-200';
+    default:
+      return 'bg-gray-100 text-gray-800 border-gray-200';
   }
-}));
+};
 
 const StudentProjectDetail = ({
   getProject,
@@ -63,7 +36,6 @@ const StudentProjectDetail = ({
   project: { project, loading },
   history
 }) => {
-  const classes = useStyles();
   const { id } = useParams();
   const [ideOpen, setIdeOpen] = useState(false);
 
@@ -80,180 +52,183 @@ const StudentProjectDetail = ({
 
   if (loading || !project) {
     return (
-      <Container className={classes.root}>
-        <div style={{ display: 'flex', justifyContent: 'center', margin: '50px 0' }}>
-          <CircularProgress />
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="w-12 h-12 text-blue-600 animate-spin" />
+          <p className="text-gray-600 font-medium">Loading project...</p>
         </div>
-      </Container>
+      </div>
     );
   }
 
   return (
-    <Container className={classes.root}>
-      <div className={classes.headerAction}>
-        <Button
-          variant="outlined"
-          startIcon={<BackIcon />}
-          onClick={() => history.push('/student/dashboard')}
-        >
-          Back to Dashboard
-        </Button>
-        <Typography variant="h4">
-          Project Details
-        </Typography>
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 py-8 px-4">
+      <div className="max-w-6xl mx-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-8">
+          <button
+            onClick={() => history.push('/student/dashboard')}
+            className="inline-flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Dashboard
+          </button>
+          <h1 className="text-2xl font-bold text-gray-900">Project Details</h1>
+        </div>
+
+        {/* Main Content */}
+        <div className="bg-white rounded-3xl shadow-2xl p-8 border border-gray-100 mb-8">
+          {/* Title and Actions */}
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 mb-6">
+            <div className="flex-1">
+              <h2 className="text-3xl font-bold text-gray-900 mb-3">{project.name}</h2>
+              <span className={`inline-flex px-4 py-1.5 rounded-full text-sm font-semibold border ${getStatusStyles(project.status)}`}>
+                {project.status.toUpperCase()}
+              </span>
+            </div>
+            
+            {/* Action Buttons */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setIdeOpen(true)}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold hover:shadow-lg transform hover:scale-105 transition-all duration-300"
+              >
+                <Code className="w-4 h-4" />
+                Open IDE
+              </button>
+              <RouterLink
+                to={`/student/projects/${project._id}/edit`}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-blue-600 text-blue-600 font-semibold hover:bg-blue-50 transition-all"
+              >
+                <Edit className="w-4 h-4" />
+                Edit
+              </RouterLink>
+              <button
+                onClick={handleDelete}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-red-600 text-red-600 font-semibold hover:bg-red-50 transition-all"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            </div>
+          </div>
+
+          <div className="border-t border-gray-200 my-6" />
+
+          {/* Project Info Grid */}
+          <div className="space-y-6">
+            {/* Description */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-500 uppercase mb-2">Description</h3>
+              <p className="text-gray-900 leading-relaxed">{project.description}</p>
+            </div>
+
+            {/* Dates */}
+            <div className="grid md:grid-cols-2 gap-6">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-500 uppercase mb-2">Submission Date</h3>
+                <div className="flex items-center gap-2 text-gray-900">
+                  <Calendar className="w-4 h-4 text-blue-600" />
+                  <span>{moment(project.createdAt).format('MMMM D, YYYY')}</span>
+                </div>
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-gray-500 uppercase mb-2">Last Updated</h3>
+                <div className="flex items-center gap-2 text-gray-900">
+                  <Calendar className="w-4 h-4 text-purple-600" />
+                  <span>{moment(project.updatedAt).format('MMMM D, YYYY')}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Technology Stack */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-500 uppercase mb-3">Technology Stack</h3>
+              <div className="flex flex-wrap gap-2">
+                {project.stack.map((tech, index) => (
+                  <span
+                    key={index}
+                    className="px-3 py-1.5 bg-gradient-to-r from-blue-50 to-purple-50 text-blue-700 rounded-lg text-sm font-medium border border-blue-100"
+                  >
+                    {tech}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-gray-200 my-6" />
+
+            {/* Project Files */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-500 uppercase mb-3">Project Files</h3>
+              <div className="flex flex-wrap gap-3">
+                <a
+                  href={`/api/files/download/zip/${project._id}`}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 hover:shadow-lg transform hover:scale-105 transition-all duration-300"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Project ZIP
+                </a>
+                <a
+                  href={`/api/files/download/latex/${project._id}`}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 text-white font-semibold hover:bg-purple-700 hover:shadow-lg transform hover:scale-105 transition-all duration-300"
+                >
+                  <FileText className="w-4 h-4" />
+                  Download LaTeX File
+                </a>
+              </div>
+            </div>
+
+            {/* Review Section */}
+            {project.status === 'reviewed' && (
+              <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-2xl p-6 border-2 border-green-200">
+                <h3 className="text-lg font-bold text-gray-900 mb-3">Review Comments</h3>
+                <p className="text-gray-800 leading-relaxed mb-4">
+                  {project.reviewComments || 'No review comments provided.'}
+                </p>
+                <div className="flex flex-col gap-1 text-sm text-gray-600">
+                  <p>
+                    <span className="font-semibold">Reviewed by:</span>{' '}
+                    {project.reviewedBy ? project.reviewedBy.username : 'Administrator'}
+                  </p>
+                  <p>
+                    <span className="font-semibold">Review Date:</span>{' '}
+                    {project.reviewedAt ? moment(project.reviewedAt).format('MMMM D, YYYY') : 'N/A'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
-      <Paper className={classes.paper} elevation={3}>
-        <Box display="flex" justifyContent="space-between" alignItems="flex-start">
-          <Box>
-            <Typography variant="h5" gutterBottom>
-              {project.name}
-            </Typography>
-            <Chip
-              label={project.status.toUpperCase()}
-              color={project.status === 'reviewed' ? 'secondary' : project.status === 'submitted' ? 'primary' : 'default'}
-              className={classes.chip}
+      {/* IDE Modal */}
+      {ideOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm">
+          <div className="fixed inset-0 bg-white">
+            <div className="absolute top-4 right-4 z-10">
+              <button
+                onClick={() => setIdeOpen(false)}
+                className="p-2 rounded-xl bg-red-600 text-white hover:bg-red-700 transition-colors shadow-lg"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            <EnhancedCodeEditor
+              projectId={id}
+              onClose={() => setIdeOpen(false)}
+              userRole="student"
             />
-          </Box>
-          <Box>
-            <Button
-              variant="contained"
-              color="primary"
-              startIcon={<CodeIcon />}
-              onClick={() => setIdeOpen(true)}
-              className={classes.actionButton}
-            >
-              Open in IDE
-            </Button>
-            <Button
-              variant="outlined"
-              color="primary"
-              startIcon={<EditIcon />}
-              component={RouterLink}
-              to={`/student/projects/${project._id}/edit`}
-              className={classes.actionButton}
-            >
-              Edit
-            </Button>
-            <Button
-              variant="outlined"
-              color="secondary"
-              startIcon={<DeleteIcon />}
-              onClick={handleDelete}
-            >
-              Delete
-            </Button>
-          </Box>
-        </Box>
-
-        <Divider className={classes.divider} />
-
-        <Typography variant="subtitle1" gutterBottom>
-          Project Details
-        </Typography>
-        <Grid container spacing={3}>
-          <Grid item xs={12}>
-            <Typography variant="body2" color="textSecondary">
-              Description:
-            </Typography>
-            <Typography variant="body1" paragraph>
-              {project.description}
-            </Typography>
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <Typography variant="body2" color="textSecondary">
-              Submission Date:
-            </Typography>
-            <Typography variant="body1">
-              {moment(project.createdAt).format('MMMM D, YYYY')}
-            </Typography>
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <Typography variant="body2" color="textSecondary">
-              Last Updated:
-            </Typography>
-            <Typography variant="body1">
-              {moment(project.updatedAt).format('MMMM D, YYYY')}
-            </Typography>
-          </Grid>
-        </Grid>
-
-        <Box mt={2}>
-          <Typography variant="body2" color="textSecondary">
-            Technology Stack:
-          </Typography>
-          <Box display="flex" flexWrap="wrap" mt={1}>
-            {project.stack.map((tech, index) => (
-              <Chip
-                key={index}
-                label={tech}
-                className={classes.chip}
-                size="small"
-              />
-            ))}
-          </Box>
-        </Box>
-
-        <Divider className={classes.divider} />
-
-        <Typography variant="subtitle1" gutterBottom>
-          Project Files
-        </Typography>
-        <Box mt={2} display="flex" flexWrap="wrap">
-          <Button
-            variant="contained"
-            startIcon={<DownloadIcon />}
-            component="a"
-            href={`/api/files/download/zip/${project._id}`}
-            className={classes.actionButton}
-          >
-            Download Project ZIP
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<DownloadIcon />}
-            component="a"
-            href={`/api/files/download/latex/${project._id}`}
-          >
-            Download LaTeX File
-          </Button>
-        </Box>
-
-        {project.status === 'reviewed' && (
-          <Box className={classes.reviewSection}>
-            <Typography variant="subtitle1" gutterBottom>
-              Review Comments
-            </Typography>
-            <Typography variant="body1">
-              {project.reviewComments || 'No review comments provided.'}
-            </Typography>
-            <Box mt={1}>
-              <Typography variant="body2" color="textSecondary">
-                Reviewed by: {project.reviewedBy ? project.reviewedBy.username : 'Administrator'}
-              </Typography>
-              <Typography variant="body2" color="textSecondary">
-                Review Date: {project.reviewedAt ? moment(project.reviewedAt).format('MMMM D, YYYY') : 'N/A'}
-              </Typography>
-            </Box>
-          </Box>
-        )}
-      </Paper>
-
-      {/* IDE Dialog */}
-      <Dialog
-        open={ideOpen}
-        onClose={() => setIdeOpen(false)}
-        fullScreen
-      >
-        <EnhancedCodeEditor
-          projectId={id}
-          onClose={() => setIdeOpen(false)}
-          userRole="student"
-        />
-      </Dialog>
-    </Container>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };
+
+
+
+
 
 StudentProjectDetail.propTypes = {
   getProject: PropTypes.func.isRequired,

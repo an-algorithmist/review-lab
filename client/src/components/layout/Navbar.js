@@ -1,173 +1,169 @@
-import React from "react";
-import { Link as RouterLink } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { Link as RouterLink, useLocation } from "react-router-dom";
 import { connect } from "react-redux";
 import PropTypes from "prop-types";
-import HomeIcon from "@material-ui/icons/HomeRounded";
-import MenuIcon from "@material-ui/icons/MenuRounded";
-
-import {
-  AppBar,
-  Toolbar,
-  Typography,
-  Button,
-  makeStyles,
-  Avatar,
-  Menu,
-  MenuItem,
-} from "@material-ui/core";
+import { Home, Menu, X, LogOut, LayoutDashboard } from "lucide-react";
 import { logout } from "../../redux/actions/authActions";
 
-
-const useStyles = makeStyles((theme) => ({
-  root: {
-    flexGrow: 1,
-  },
-  title: {
-    flexGrow: 1,
-  },
-  userInfo: {
-    display: "flex",
-    alignItems: "center",
-    marginRight: theme.spacing(2),
-  },
-  avatar: {
-    width: theme.spacing(4),
-    height: theme.spacing(4),
-    marginRight: theme.spacing(1),
-    
-    backgroundColor: theme.palette.primary.main,
-  },
-  username: {
-    [theme.breakpoints.down("xs")]: {
-      display: "none",
-    },
-  },
-}));
-
 const Navbar = ({ auth: { isAuthenticated, loading, user }, logout }) => {
-  const classes = useStyles();
-  const [anchorEl, setAnchorEl] = React.useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const location = useLocation();
 
-  const handleMenu = (event) => {
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleClose = () => {
-    setAnchorEl(null);
-  };
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 10);
+    };
+    window.addEventListener("scroll", handleScroll);
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   const handleLogout = () => {
-    handleClose();
+    setMenuOpen(false);
     logout();
+  };
+
+  const isActivePath = (path) => {
+    return location.pathname === path;
   };
 
   const authLinks = (
     <>
-      <div className={classes.userInfo}>
-        <Avatar className={classes.avatar}>
+      {/* User Info - Desktop */}
+      <div className="hidden md:flex items-center gap-3 mr-4">
+        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-semibold shadow-lg">
           {user && user.username ? user.username.charAt(0).toUpperCase() : "?"}
-        </Avatar>
-        <Typography variant="body1" className={classes.username}>
+        </div>
+        <span className="text-white font-medium">
           {user && user.username}
-        </Typography>
+        </span>
       </div>
-      <Button
-        display="flex"
-        color="inherit"
-        aria-controls="menu-appbar"
-        aria-haspopup="true"
-        onClick={handleMenu}
+
+      {/* Desktop Menu Button */}
+      <button
+        onClick={() => setMenuOpen(!menuOpen)}
+        className="hidden md:flex items-center justify-center w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-sm border border-white/20 transition-all duration-300"
+        aria-label="Menu"
       >
-        <MenuIcon style={{ color: "white" }} />
-      </Button>
-      <Menu
-        id="menu-appbar"
-        anchorEl={anchorEl}
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-        keepMounted
-        transformOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-        open={Boolean(anchorEl)}
-        onClose={handleClose}
+        <Menu className="w-5 h-5 text-white" />
+      </button>
+
+      {/* Mobile Hamburger */}
+      <button
+        onClick={() => setMenuOpen(!menuOpen)}
+        className="md:hidden flex items-center justify-center w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-sm border border-white/20 transition-all duration-300"
+        aria-label="Toggle menu"
       >
-        {user && user.role === "admin" ? (
-          <MenuItem
-            component={RouterLink}
-            to="/admin/dashboard"
-            onClick={handleClose}
-          >
-            Admin Dashboard
-          </MenuItem>
+        {menuOpen ? (
+          <X className="w-5 h-5 text-white" />
         ) : (
-          <MenuItem
-            component={RouterLink}
-            to="/student/dashboard"
-            onClick={handleClose}
-          >
-            Student Dashboard
-          </MenuItem>
+          <Menu className="w-5 h-5 text-white" />
         )}
-        <MenuItem onClick={handleLogout}>Logout</MenuItem>
-      </Menu>
+      </button>
+
+      {/* Dropdown Menu */}
+      {menuOpen && (
+        <div className="absolute top-16 right-4 w-56 bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+          {user && user.role === "admin" ? (
+            <RouterLink
+              to="/admin/dashboard"
+              onClick={() => setMenuOpen(false)}
+              className={`flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors ${
+                isActivePath("/admin/dashboard") ? "bg-blue-50 text-blue-600" : "text-gray-700"
+              }`}
+            >
+              <LayoutDashboard className="w-5 h-5" />
+              <span className="font-medium">Admin Dashboard</span>
+            </RouterLink>
+          ) : (
+            <RouterLink
+              to="/student/dashboard"
+              onClick={() => setMenuOpen(false)}
+              className={`flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors ${
+                isActivePath("/student/dashboard") ? "bg-blue-50 text-blue-600" : "text-gray-700"
+              }`}
+            >
+              <LayoutDashboard className="w-5 h-5" />
+              <span className="font-medium">Student Dashboard</span>
+            </RouterLink>
+          )}
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-4 py-3 text-red-600 hover:bg-red-50 transition-colors border-t border-gray-100"
+          >
+            <LogOut className="w-5 h-5" />
+            <span className="font-medium">Logout</span>
+          </button>
+        </div>
+      )}
     </>
   );
 
   const guestLinks = (
-    <>
-     
-      <Button
-        variant="contained"
-        color="secondary"
-        size="large"
-        className={classes.button}
-        component={RouterLink}
-        to="/login/"
-      >
-        Login
-      </Button>
-    </>
+    <RouterLink
+      to="/login/"
+      className="px-6 py-2.5 rounded-xl bg-white text-blue-600 font-semibold hover:bg-blue-50 transform hover:scale-105 transition-all duration-300 shadow-lg hover:shadow-xl"
+    >
+      Login
+    </RouterLink>
   );
 
+  const getBrandLink = () => {
+    if (user && user.role === "admin") {
+      return "/admin/dashboard";
+    } else if (user && user.role === "student") {
+      return "/student/dashboard";
+    }
+    return "/";
+  };
+
+  const getBrandText = () => {
+    if (user && user.role === "admin") {
+      return "Admin Dashboard";
+    } else if (user && user.role === "student") {
+      return "Student Dashboard";
+    }
+    return "Project Management System";
+  };
+
   return (
-    <div className={classes.root}>
-      <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" className={classes.title} style={{ marginLeft: 10 }}>
-            {user && user.role === "admin" ? (
-              <RouterLink
-                to="/admin/dashboard"
-                style={{ textDecoration: "none", color: "white", fontSize: 22 }}
-              >
-                <HomeIcon style={{ marginRight: 10, fontSize: 24 }} />
-                Admin Dashboard
-              </RouterLink>
-            ) : user && user.role === "student" ? (
-              <RouterLink
-                to="/student/dashboard"
-                style={{ textDecoration: "none", color: "white", fontSize: 22 }}
-              >
-                <HomeIcon style={{ marginRight: 10, fontSize: 24 }} />
-                Student Dashboard
-              </RouterLink>
-            ) : (
-              <RouterLink
-                to="/"
-                style={{ textDecoration: "none", color: "white", fontSize: 22 }}
-              >
-                <HomeIcon style={{ marginRight: 10, fontSize: 24 }} />
-                Project Management System
-              </RouterLink>
-            )}
-          </Typography>
-          {!loading && (isAuthenticated ? authLinks : guestLinks)}
-        </Toolbar>
-      </AppBar>
-    </div>
+    <nav
+      className={`sticky top-0 z-40 transition-all duration-300 ${
+        scrolled
+          ? "bg-gradient-to-r from-blue-600 via-blue-700 to-purple-700 backdrop-blur-xl shadow-lg"
+          : "bg-gradient-to-r from-blue-600 via-blue-700 to-purple-700"
+      }`}
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16">
+          {/* Brand */}
+          <RouterLink
+            to={getBrandLink()}
+            className="flex items-center gap-3 text-white hover:text-blue-100 transition-colors group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-sm flex items-center justify-center group-hover:bg-white/20 transition-all duration-300">
+              <Home className="w-5 h-5" />
+            </div>
+            <span className="text-xl font-semibold hidden sm:block">
+              {getBrandText()}
+            </span>
+          </RouterLink>
+
+          {/* Auth Links */}
+          <div className="flex items-center gap-4 relative">
+            {!loading && (isAuthenticated ? authLinks : guestLinks)}
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Menu Overlay */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 bg-black/20 backdrop-blur-sm z-30 md:hidden"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
+    </nav>
   );
 };
 
