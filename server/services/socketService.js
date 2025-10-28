@@ -76,6 +76,57 @@ const setupSocketServer = (io) => {
   // Apply auth middleware to main io instance (optional)
   io.use(authenticateSocket);
 
+  // Chat namespace for real-time messaging
+  const chat = io.of("/chat");
+
+  // Apply auth middleware to chat namespace
+  chat.use(authenticateSocket);
+
+  chat.on("connection", (socket) => {
+    console.log(`[Chat] Socket ${socket.id} connected - User: ${socket.user._id}, Role: ${socket.user.role}`);
+
+    // Join project-specific room
+    socket.on("join-chat", (projectId) => {
+      console.log(`[Chat] Socket ${socket.id} joining room: project-${projectId}`);
+      socket.join(`project-${projectId}`);
+      socket.emit("joined-chat", { projectId });
+    });
+
+    // Leave project room
+    socket.on("leave-chat", (projectId) => {
+      console.log(`[Chat] Socket ${socket.id} leaving room: project-${projectId}`);
+      socket.leave(`project-${projectId}`);
+    });
+
+    // Handle new message broadcast
+    socket.on("send-message", (data) => {
+      console.log(`[Chat] Socket ${socket.id} sending message to project-${data.projectId}`);
+      // Broadcast to all users in the project room except sender
+      socket.to(`project-${data.projectId}`).emit("new-message", data.message);
+    });
+
+    // Handle typing indicator
+    socket.on("typing", (data) => {
+      socket.to(`project-${data.projectId}`).emit("user-typing", {
+        userId: socket.user._id,
+        username: socket.user.username,
+        isTyping: data.isTyping
+      });
+    });
+
+    // Handle message read status
+    socket.on("mark-read", (data) => {
+      socket.to(`project-${data.projectId}`).emit("messages-read", {
+        userId: socket.user._id,
+        role: socket.user.role
+      });
+    });
+
+    socket.on("disconnect", () => {
+      console.log(`[Chat] Socket ${socket.id} disconnected`);
+    });
+  });
+
   // Terminal namespace
   const terminal = io.of("/terminal");
 

@@ -12,11 +12,13 @@ import {
   User,
   BookOpen,
   Loader2,
-  Save
+  Save,
+  MessageSquare
 } from 'lucide-react';
 import { getProject, updateProject } from '../../redux/actions/projectActions';
 import { setAlert } from '../../redux/actions/alertActions';
 import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
+import ChatPanel from '../chat/ChatPanel';
 import moment from 'moment';
 
 const getStatusStyles = (status) => {
@@ -36,11 +38,13 @@ const AdminProjectDetail = ({
   getProject,
   updateProject,
   setAlert,
-  project: { project, loading }
+  project: { project, loading },
+  auth
 }) => {
   const { id } = useParams();
   const history = useHistory();
   const [ideOpen, setIdeOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [reviewData, setReviewData] = useState({
     status: '',
     reviewComments: ''
@@ -235,6 +239,13 @@ const AdminProjectDetail = ({
               <h3 className="text-xl font-bold text-gray-900 mb-4">Actions</h3>
               <div className="space-y-3">
                 <button
+                  onClick={() => setChatOpen(true)}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-gradient-to-r from-green-600 to-emerald-600 text-white font-semibold hover:shadow-lg transform hover:scale-105 transition-all"
+                >
+                  <MessageSquare className="w-5 h-5" />
+                  Open Chat
+                </button>
+                <button
                   onClick={() => setIdeOpen(true)}
                   className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white font-semibold hover:shadow-lg transform hover:scale-105 transition-all"
                 >
@@ -277,6 +288,21 @@ const AdminProjectDetail = ({
             />
           </div>
         )}
+
+        {/* Chat Modal */}
+        {chatOpen && auth.user && (
+          <div className="fixed inset-0 z-50 bg-black bg-opacity-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[80vh] relative">
+              <button
+                onClick={() => setChatOpen(false)}
+                className="absolute top-4 right-4 z-10 p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <ChatPanel projectId={id} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -286,11 +312,13 @@ AdminProjectDetail.propTypes = {
   getProject: PropTypes.func.isRequired,
   updateProject: PropTypes.func.isRequired,
   setAlert: PropTypes.func.isRequired,
-  project: PropTypes.object.isRequired
+  project: PropTypes.object.isRequired,
+  auth: PropTypes.object.isRequired
 };
 
 const mapStateToProps = (state) => ({
-  project: state.project
+  project: state.project,
+  auth: state.auth
 });
 
 export default connect(

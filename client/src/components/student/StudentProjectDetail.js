@@ -10,10 +10,12 @@ import {
   Code, 
   Loader2,
   Calendar,
-  FileText
+  FileText,
+  MessageSquare
 } from 'lucide-react';
 import { getProject, deleteProject } from '../../redux/actions/projectActions';
 import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
+import ChatPanel from '../chat/ChatPanel';
 import moment from 'moment';
 
 const getStatusStyles = (status) => {
@@ -33,10 +35,12 @@ const StudentProjectDetail = ({
   getProject,
   deleteProject,
   project: { project, loading },
+  auth,
   history
 }) => {
   const { id } = useParams();
   const [ideOpen, setIdeOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     getProject(id);
@@ -88,6 +92,13 @@ const StudentProjectDetail = ({
             
             {/* Action Buttons */}
             <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setChatOpen(true)}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-green-600 to-emerald-600 text-white font-semibold hover:shadow-lg transform hover:scale-105 transition-all duration-300"
+              >
+                <MessageSquare className="w-4 h-4" />
+                Chat
+              </button>
               <button
                 onClick={() => setIdeOpen(true)}
                 className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold hover:shadow-lg transform hover:scale-105 transition-all duration-300"
@@ -211,6 +222,21 @@ const StudentProjectDetail = ({
           />
         </div>
       )}
+
+      {/* Chat Modal */}
+      {chatOpen && auth.user && (
+        <div className="fixed inset-0 z-50 bg-black bg-opacity-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[80vh] relative">
+            <button
+              onClick={() => setChatOpen(false)}
+              className="absolute top-4 right-4 z-10 p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <ChatPanel projectId={id} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -223,11 +249,13 @@ StudentProjectDetail.propTypes = {
   getProject: PropTypes.func.isRequired,
   deleteProject: PropTypes.func.isRequired,
   project: PropTypes.object.isRequired,
+  auth: PropTypes.object.isRequired,
   history: PropTypes.object.isRequired
 };
 
 const mapStateToProps = (state) => ({
-  project: state.project
+  project: state.project,
+  auth: state.auth
 });
 
 export default connect(

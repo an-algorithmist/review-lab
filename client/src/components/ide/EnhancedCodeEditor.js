@@ -79,6 +79,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const socketRef = useRef(null);
   const [terminalSessionId, setTerminalSessionId] = useState(null);
   const [terminalConnected, setTerminalConnected] = useState(false);
+  const [manuallyClosedTerminal, setManuallyClosedTerminal] = useState(false);
   const inputBuffer = useRef(""); // Buffer for input characters
   
   // Preview states
@@ -172,18 +173,31 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   // Terminal functions
   const initializeTerminal = async () => {
-    if (terminalConnected) return;
+    console.log('[Terminal Init] Starting initialization...');
+    console.log('[Terminal Init] terminalConnected:', terminalConnected);
+    console.log('[Terminal Init] manuallyClosedTerminal:', manuallyClosedTerminal);
+    
+    if (terminalConnected) {
+      console.log('[Terminal Init] Terminal already connected, skipping initialization');
+      return;
+    }
 
     try {
+      console.log('[Terminal Init] Creating terminal session...');
       // Start terminal session - use correct endpoint based on user role
       const endpoint = userRole === 'admin' 
         ? `/api/admin/terminal/${projectId}/start`
         : `/api/student/terminal/${projectId}/start`;
       
+      console.log('[Terminal Init] Endpoint:', endpoint);
       const res = await axios.post(endpoint);
       const sessionId = res.data.data.sessionId;
+      console.log('[Terminal Init] Session ID received:', sessionId);
       setTerminalSessionId(sessionId);
 
+      console.log('[Terminal Init] Creating XTerminal instance...');
+      console.log('[Terminal Init] terminalRef.current:', terminalRef.current);
+      
       // Initialize xterm
       const term = new XTerminal({
         cursorBlink: true,
@@ -194,18 +208,44 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           background: '#000000',
           foreground: '#ffffff',
         },
-        convertEol: true, // Convert \r\n to \n
+        convertEol: true,
       });
 
+      console.log('[Terminal Init] XTerminal created, loading FitAddon...');
       const fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+      
+      console.log('[Terminal Init] Opening terminal in container...');
+      if (!terminalRef.current) {
+        console.error('[Terminal Init] ERROR: terminalRef.current is null!');
+        toast.error('Terminal container not found');
+        return;
+      }
+      
       term.open(terminalRef.current);
-      fitAddon.fit();
+      console.log('[Terminal Init] Terminal opened, calling fit...');
+      
+      try {
+        fitAddon.fit();
+        console.log('[Terminal Init] Fit successful');
+      } catch (fitError) {
+        console.error('[Terminal Init] Fit error:', fitError);
+      }
 
       xtermRef.current = term;
       fitAddonRef.current = fitAddon;
+      
+      console.log('[Terminal Init] XTerminal stored in refs');
+      console.log('[Terminal Init] Terminal element children:', terminalRef.current.children.length);
+
+      xtermRef.current = term;
+      fitAddonRef.current = fitAddon;
+      
+      console.log('[Terminal Init] XTerminal stored in refs');
+      console.log('[Terminal Init] Terminal element children:', terminalRef.current.children.length);
 
       // Connect to socket - use /terminal namespace with token
+      console.log('[Terminal Init] Connecting to socket...');
       const token = localStorage.getItem('token');
       const socket = io('/terminal', {
         query: { 
@@ -215,33 +255,34 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       });
 
       socket.on('connect', () => {
-        console.log('Terminal socket connected');
+        console.log('[Terminal Socket] Connected to socket');
         setTerminalConnected(true);
         toast.success('Terminal connected');
       });
 
       socket.on('connected', (data) => {
-        console.log('Terminal session connected:', data);
+        console.log('[Terminal Socket] Session connected:', data);
       });
 
       socket.on('output', (data) => {
+        console.log('[Terminal Socket] Received output:', data.substring(0, 50));
         term.write(data);
       });
 
       socket.on('error', (data) => {
-        console.error('Terminal error:', data);
+        console.error('[Terminal Socket] Error:', data);
         term.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
         toast.error(data.message);
       });
 
       socket.on('terminated', (data) => {
-        console.log('Terminal terminated:', data);
+        console.log('[Terminal Socket] Terminated:', data);
         term.write(`\r\n\x1b[33m${data.message}\x1b[0m\r\n`);
         cleanupTerminal();
       });
 
       socket.on('disconnect', () => {
-        console.log('Terminal socket disconnected');
+        console.log('[Terminal Socket] Disconnected');
         setTerminalConnected(false);
       });
 
@@ -294,18 +335,32 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
       // Handle resize
       const handleResize = () => {
-        if (fitAddon && term) {
-          fitAddon.fit();
-          const { rows, cols } = term;
-          socket.emit('resize', { rows, cols });
+        try {
+          if (fitAddon && term && terminalRef.current) {
+            // Check if terminal container has valid dimensions
+            const rect = terminalRef.current.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+              fitAddon.fit();
+              const { rows, cols } = term;
+              if (rows > 0 && cols > 0) {
+                socket.emit('resize', { rows, cols });
+              }
+            }
+          }
+        } catch (error) {
+          console.error('Error resizing terminal:', error);
         }
       };
       window.addEventListener('resize', handleResize);
       
       // Initial resize
-      setTimeout(handleResize, 100);
+      setTimeout(handleResize, 150);
+      
+      // Mark as not manually closed since it successfully connected
+      setManuallyClosedTerminal(false);
+      console.log('[Terminal Init] Initialization complete!');
     } catch (error) {
-      console.error('Error initializing terminal:', error);
+      console.error('[Terminal Init] Error during initialization:', error);
       toast.error('Failed to start terminal');
     }
   };
@@ -387,8 +442,14 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       toast.error('Terminal not connected');
       return;
     }
+    setManuallyClosedTerminal(true); // Mark as manually closed
     cleanupTerminal();
     toast.success('Terminal session terminated');
+  };
+
+  const handleReconnectTerminal = async () => {
+    setManuallyClosedTerminal(false); // Reset manual close flag
+    await initializeTerminal();
   };
 
   const refreshPreview = () => {
@@ -401,11 +462,49 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   // Handle tab change
   const handleTabChange = (event, newValue) => {
+    console.log('[Tab Change] Switching to tab:', newValue);
+    console.log('[Tab Change] terminalConnected:', terminalConnected);
+    console.log('[Tab Change] manuallyClosedTerminal:', manuallyClosedTerminal);
+    console.log('[Tab Change] terminalRef.current:', terminalRef.current);
+    console.log('[Tab Change] xtermRef.current:', xtermRef.current);
+    
     setCurrentTab(newValue);
     
-    // Initialize terminal when switching to terminal tab
-    if (newValue === 1 && !terminalConnected) {
+    // Initialize terminal when switching to terminal tab (only if not manually closed and not already connected)
+    if (newValue === 1 && !terminalConnected && !manuallyClosedTerminal) {
+      console.log('[Tab Change] Initializing terminal in 100ms...');
       setTimeout(initializeTerminal, 100);
+    }
+    
+    // Refit terminal when switching back to terminal tab
+    if (newValue === 1 && terminalConnected && fitAddonRef.current && xtermRef.current) {
+      console.log('[Tab Change] Terminal already connected, refitting in 150ms...');
+      setTimeout(() => {
+        try {
+          // Check if terminal container is visible and has dimensions
+          if (terminalRef.current) {
+            const rect = terminalRef.current.getBoundingClientRect();
+            console.log('[Tab Change] Terminal container dimensions:', {
+              width: rect.width,
+              height: rect.height,
+              display: window.getComputedStyle(terminalRef.current).display,
+              visibility: window.getComputedStyle(terminalRef.current).visibility
+            });
+            
+            if (rect.width > 0 && rect.height > 0) {
+              console.log('[Tab Change] Calling fit...');
+              fitAddonRef.current.fit();
+              console.log('[Tab Change] Fit complete');
+            } else {
+              console.warn('[Tab Change] Terminal container has no dimensions, skipping fit');
+            }
+          } else {
+            console.error('[Tab Change] terminalRef.current is null');
+          }
+        } catch (error) {
+          console.error('[Tab Change] Error fitting terminal:', error);
+        }
+      }, 150); // Increased timeout to ensure DOM is ready
     }
   };
 
@@ -537,16 +636,15 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           {/* Main Panel */}
           <div className="flex-1 flex flex-col bg-gray-900">
             {/* Editor Tab */}
-            {currentTab === 0 && (
-              <div className="flex-1 flex flex-col">
-                {selectedFile ? (
-                  <>
-                    <Editor
-                      height="100%"
-                      language={getLanguageFromFilename(selectedFile.name)}
-                      value={fileContent}
-                      onChange={handleEditorChange}
-                      theme="vs-dark"
+            <div className="flex-1 flex flex-col" style={{ display: currentTab === 0 ? 'flex' : 'none' }}>
+              {selectedFile ? (
+                <>
+                  <Editor
+                    height="100%"
+                    language={getLanguageFromFilename(selectedFile.name)}
+                    value={fileContent}
+                    onChange={handleEditorChange}
+                    theme="vs-dark"
                       options={{
                         fontSize: 14,
                         fontFamily: 'Fira Code, Menlo, Monaco, "Courier New", monospace',
@@ -625,12 +723,10 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                   </div>
                 )}
               </div>
-            )}
 
             {/* Terminal Tab */}
-            {currentTab === 1 && (
-              <div className="flex-1 flex flex-col bg-black p-4">
-                <div className="flex items-center gap-2 mb-4 flex-wrap">
+            <div className="flex-1 flex flex-col bg-black p-4" style={{ display: currentTab === 1 ? 'flex' : 'none' }}>
+              <div className="flex items-center gap-2 mb-4 flex-wrap">
                   <h3 className="text-white font-semibold mr-auto">Integrated Terminal</h3>
                   <div className="flex gap-2">
                     <button
@@ -667,22 +763,50 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                     </button>
                   </div>
                 </div>
-                <div className="flex-1 bg-black rounded-lg" ref={terminalRef} />
-                {!terminalConnected && (
+                
+                {/* Terminal Container - Always render to preserve instance */}
+                <div 
+                  className="flex-1 bg-black rounded-lg" 
+                  ref={terminalRef}
+                  style={{ display: terminalConnected || manuallyClosedTerminal ? 'block' : 'none' }}
+                  onTransitionEnd={() => {
+                    console.log('[Terminal Container] Transition ended');
+                    console.log('[Terminal Container] Display:', window.getComputedStyle(terminalRef.current).display);
+                  }}
+                />
+                
+                {/* Loading State */}
+                {!terminalConnected && !manuallyClosedTerminal && (
                   <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
                     <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-2" />
-                    <p className="text-gray-500 text-sm">
+                    <p className="text-gray-400 text-sm">
                       Connecting to terminal...
+                    </p>
+                    <p className="text-gray-500 text-xs mt-2">
+                      Debug: terminalRef={terminalRef.current ? 'exists' : 'null'}
                     </p>
                   </div>
                 )}
-              </div>
-            )}
+                
+                {/* Reconnect State */}
+                {manuallyClosedTerminal && !terminalConnected && (
+                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+                    <TerminalIcon className="w-16 h-16 text-gray-500 mb-4" />
+                    <p className="text-gray-400 text-lg mb-4">Terminal Closed</p>
+                    <button
+                      onClick={handleReconnectTerminal}
+                      className="px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:shadow-lg hover:scale-105 transition-all duration-200 flex items-center gap-2"
+                    >
+                      <RefreshCw className="w-5 h-5" />
+                      Reconnect Terminal
+                    </button>
+                  </div>
+                )}
+            </div>
 
             {/* Preview Tab */}
-            {currentTab === 2 && (
-              <div className="flex-1 flex flex-col bg-white">
-                <div className="bg-gray-100 p-2 border-b border-gray-300 flex items-center gap-2">
+            <div className="flex-1 flex flex-col bg-white" style={{ display: currentTab === 2 ? 'flex' : 'none' }}>
+              <div className="bg-gray-100 p-2 border-b border-gray-300 flex items-center gap-2">
                   <span className="text-sm font-medium text-gray-700">Preview:</span>
                   <input
                     type="text"
@@ -722,7 +846,6 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                   </div>
                 )}
               </div>
-            )}
           </div>
         </Split>
       </div>
