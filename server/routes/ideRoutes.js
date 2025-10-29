@@ -160,24 +160,31 @@ router.put('/:id/files/:filePath(*)', protect, async (req, res) => {
 
 // Helper function to recursively get file tree
 async function getFileTree(dirPath, basePath) {
-  const files = [];
+  const items = [];
   
   try {
-    const items = await fs.readdir(dirPath, { withFileTypes: true });
+    const entries = await fs.readdir(dirPath, { withFileTypes: true });
     
-    for (const item of items) {
-      const fullPath = path.join(dirPath, item.name);
+    for (const entry of entries) {
+      const fullPath = path.join(dirPath, entry.name);
       const relativePath = path.relative(basePath, fullPath);
       
-      if (item.isDirectory()) {
+      if (entry.isDirectory()) {
         // Skip node_modules and hidden directories
-        if (item.name.startsWith('.') || item.name === 'node_modules') {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') {
           continue;
         }
         
         // Recursively get files from subdirectory
-        const subFiles = await getFileTree(fullPath, basePath);
-        files.push(...subFiles);
+        const children = await getFileTree(fullPath, basePath);
+        
+        items.push({
+          name: entry.name,
+          path: relativePath,
+          type: 'directory',
+          children: children,
+          isExpanded: false // For UI state management
+        });
       } else {
         // Only include text-based files (you can extend this list)
         const textExtensions = [
@@ -187,11 +194,12 @@ async function getFileTree(dirPath, basePath) {
           '.sql', '.sh', '.bash', '.tex', '.r', '.m', '.scala', '.pl', '.lua'
         ];
         
-        const ext = path.extname(item.name).toLowerCase();
-        if (textExtensions.includes(ext) || !path.extname(item.name)) {
-          files.push({
-            name: item.name,
+        const ext = path.extname(entry.name).toLowerCase();
+        if (textExtensions.includes(ext) || !path.extname(entry.name)) {
+          items.push({
+            name: entry.name,
             path: relativePath,
+            type: 'file',
             extension: ext,
             size: (await fs.stat(fullPath)).size
           });
@@ -199,7 +207,13 @@ async function getFileTree(dirPath, basePath) {
       }
     }
     
-    return files.sort((a, b) => a.path.localeCompare(b.path));
+    // Sort: directories first, then files, both alphabetically
+    return items.sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === 'directory' ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
   } catch (error) {
     console.error('Error reading directory:', error);
     return [];

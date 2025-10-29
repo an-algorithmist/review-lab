@@ -12,13 +12,13 @@ const path = require('path');
 
 const router = express.Router();
 
-// Configure storage
+// Configure storage with absolute paths
 const storage = multer.diskStorage({
   destination: function(req, file, cb) {
     if (file.fieldname === 'zipFile') {
-      cb(null, 'uploads/projects');
+      cb(null, path.join(__dirname, '..', '..', 'uploads', 'projects'));
     } else if (file.fieldname === 'latexFile') {
-      cb(null, 'uploads/latex');
+      cb(null, path.join(__dirname, '..', '..', 'uploads', 'latex'));
     }
   },
   filename: function(req, file, cb) {

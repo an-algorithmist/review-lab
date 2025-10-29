@@ -82,7 +82,7 @@ const ChatSchema = new mongoose.Schema({
 });
 
 // Index for faster queries
-ChatSchema.index({ project: 1 });
+// Note: 'project' field already has unique:true which creates an index, so we don't need to add it again
 ChatSchema.index({ student: 1 });
 ChatSchema.index({ 'messages.createdAt': -1 });
 

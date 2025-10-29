@@ -12,11 +12,13 @@ import {
   StopCircle, 
   RefreshCw,
   Loader2,
-  FileCode
+  FileCode,
+  ChevronRight,
+  ChevronDown,
+  File
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
-import Split from 'react-split';
 import { Terminal as XTerminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import io from 'socket.io-client';
@@ -69,6 +71,16 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const [saving, setSaving] = useState(false);
   const [isModified, setIsModified] = useState(false);
   
+  // Multi-file tab management
+  // eslint-disable-next-line no-unused-vars
+  const [openTabs, setOpenTabs] = useState([]);
+  // eslint-disable-next-line no-unused-vars
+  const [activeTabIndex, setActiveTabIndex] = useState(0);
+  
+  // Sidebar state
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [expandedFolders, setExpandedFolders] = useState(new Set(['root'])); // Start with root expanded
+  
   // Tab management
   const [currentTab, setCurrentTab] = useState(0); // 0: Editor, 1: Terminal, 2: Preview
   
@@ -115,6 +127,12 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   };
 
   const loadFileContent = async (file) => {
+    // Don't load if it's a directory
+    if (file.type === 'directory') {
+      toggleFolder(file.path);
+      return;
+    }
+    
     try {
       setLoading(true);
       const res = await axios.get(`/api/projects/${projectId}/files/${encodeURIComponent(file.path)}`);
@@ -508,349 +526,431 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     }
   };
 
-  const renderFileTree = (fileList) => {
-    return fileList.map((file, index) => (
-      <div
-        key={index}
-        className={`p-3 cursor-pointer rounded-lg mb-2 flex items-center gap-3 transition-all duration-200 ${
-          selectedFile?.path === file.path 
-            ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-lg' 
-            : 'hover:bg-gray-700'
-        }`}
-        onClick={() => loadFileContent(file)}
-      >
-        <FileCode className="w-4 h-4 flex-shrink-0" />
-        <span className="text-sm flex-1 truncate">{file.name}</span>
-        <span className="text-xs text-gray-400">
-          {(file.size / 1024).toFixed(1)} KB
-        </span>
-      </div>
-    ));
+  // Toggle folder expansion
+  const toggleFolder = (folderPath) => {
+    setExpandedFolders(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(folderPath)) {
+        newSet.delete(folderPath);
+      } else {
+        newSet.add(folderPath);
+      }
+      return newSet;
+    });
+  };
+
+  // Recursive file tree renderer
+  const renderFileTree = (fileList, depth = 0) => {
+    return fileList.map((item, index) => {
+      const isExpanded = expandedFolders.has(item.path || 'root');
+      const paddingLeft = depth * 12 + 8;
+
+      if (item.type === 'directory') {
+        return (
+          <div key={`${item.path}-${index}`}>
+            {/* Directory Header */}
+            <div
+              className="group flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors text-gray-400 hover:bg-[#2a2d2e]"
+              style={{ paddingLeft: `${paddingLeft}px` }}
+              onClick={() => toggleFolder(item.path)}
+            >
+              {isExpanded ? (
+                <ChevronDown className="w-4 h-4 flex-shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 flex-shrink-0" />
+              )}
+              <FolderOpen className={`w-4 h-4 flex-shrink-0 ${isExpanded ? 'text-blue-400' : ''}`} />
+              <span className="text-xs flex-1 truncate">{item.name}</span>
+            </div>
+            {/* Directory Children */}
+            {isExpanded && item.children && item.children.length > 0 && (
+              <div>
+                {renderFileTree(item.children, depth + 1)}
+              </div>
+            )}
+          </div>
+        );
+      } else {
+        // File
+        return (
+          <div
+            key={`${item.path}-${index}`}
+            className={`group flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors ${
+              selectedFile?.path === item.path
+                ? 'bg-[#37373d] text-white'
+                : 'text-gray-400 hover:bg-[#2a2d2e]'
+            }`}
+            style={{ paddingLeft: `${paddingLeft + 20}px` }}
+            onClick={() => loadFileContent(item)}
+          >
+            <File className="w-4 h-4 flex-shrink-0" />
+            <span className="text-xs flex-1 truncate">{item.name}</span>
+            {isModified && selectedFile?.path === item.path && (
+              <span className="text-orange-400">●</span>
+            )}
+          </div>
+        );
+      }
+    });
   };
 
   return (
     <div className="fixed inset-0 z-50 h-screen flex flex-col bg-gray-900">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-gray-800 to-gray-900 border-b border-gray-700">
-        <div className="h-12 px-6 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <FolderOpen className="w-5 h-5 text-blue-400" />
-            <h1 className="text-lg font-semibold text-white">Project IDE</h1>
-            {isModified && (
-              <span className="px-3 py-1 text-xs font-medium bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-full shadow-lg">
-                Modified • Unsaved Changes
+      {/* Top Header Bar - VS Code Style */}
+      <div className="h-10 bg-[#1e1e1e] border-b border-gray-800 flex items-center justify-between px-4">
+        <div className="flex items-center gap-3">
+          <FolderOpen className="w-4 h-4 text-blue-400" />
+          <span className="text-xs text-gray-300 font-medium">Project IDE</span>
+          {selectedFile && (
+            <>
+              <span className="text-gray-600">|</span>
+              <span className="text-xs text-gray-400">{selectedFile.name}</span>
+              {isModified && <span className="text-orange-400 text-xs">●</span>}
+            </>
+          )}
+        </div>
+        <button
+          onClick={onClose}
+          className="p-1 hover:bg-gray-700 rounded transition-colors"
+          title="Close IDE (Ctrl+W)"
+        >
+          <X className="w-4 h-4 text-gray-400" />
+        </button>
+      </div>
+
+      {/* Main IDE Container */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* Sidebar */}
+        <div 
+          className={`bg-[#252526] border-r border-gray-800 transition-all duration-300 ${
+            sidebarCollapsed ? 'w-12' : 'w-64'
+          } flex flex-col`}
+        >
+          {/* Sidebar Header */}
+          <div className="h-9 border-b border-gray-800 flex items-center justify-between px-3">
+            {!sidebarCollapsed && (
+              <span className="text-xs text-gray-400 uppercase font-semibold tracking-wide">
+                Explorer
               </span>
             )}
-          </div>
-          <div className="flex items-center gap-2">
             <button
-              onClick={saveFile}
-              disabled={!selectedFile || saving || !isModified}
-              className={`px-4 py-2 rounded-lg transition-all duration-200 flex items-center gap-2 ${
-                !selectedFile || saving || !isModified
-                  ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-green-600 to-emerald-600 text-white hover:shadow-lg hover:scale-105'
-              }`}
-              title="Save (Ctrl+S)"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="p-1 hover:bg-gray-700 rounded transition-colors"
             >
-              {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
-              <span className="text-sm font-medium">Save</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-red-600 to-pink-600 text-white hover:shadow-lg hover:scale-105 transition-all duration-200 flex items-center gap-2"
-              title="Close IDE"
-            >
-              <X className="w-5 h-5" />
-              <span className="text-sm font-medium">Close</span>
+              {sidebarCollapsed ? (
+                <ChevronRight className="w-4 h-4 text-gray-400" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-gray-400" />
+              )}
             </button>
           </div>
-        </div>
-      </div>
 
-      {/* Tabs */}
-      <div className="bg-gray-800 border-b border-gray-700">
-        <div className="flex">
-          <button
-            className={`px-6 py-3 flex items-center gap-2 font-medium transition-all duration-200 ${
-              currentTab === 0
-                ? 'text-white border-b-2 border-blue-500 bg-gray-900'
-                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-            }`}
-            onClick={() => handleTabChange(null, 0)}
-          >
-            <Code className="w-4 h-4" />
-            <span>Editor</span>
-          </button>
-          <button
-            className={`px-6 py-3 flex items-center gap-2 font-medium transition-all duration-200 ${
-              currentTab === 1
-                ? 'text-white border-b-2 border-blue-500 bg-gray-900'
-                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-            }`}
-            onClick={() => handleTabChange(null, 1)}
-          >
-            <TerminalIcon className="w-4 h-4" />
-            <span>Terminal</span>
-          </button>
-          <button
-            className={`px-6 py-3 flex items-center gap-2 font-medium transition-all duration-200 ${
-              currentTab === 2
-                ? 'text-white border-b-2 border-blue-500 bg-gray-900'
-                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-            }`}
-            onClick={() => handleTabChange(null, 2)}
-          >
-            <Eye className="w-4 h-4" />
-            <span>Preview</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="flex flex-1 overflow-hidden">
-        <Split
-          sizes={[20, 80]}
-          minSize={150}
-          expandToMin={false}
-          gutterSize={5}
-          gutterAlign="center"
-          snapOffset={30}
-          dragInterval={1}
-          direction="horizontal"
-          cursor="col-resize"
-          className="flex flex-1"
-        >
-          {/* File Explorer */}
-          <div className="bg-gray-800 text-gray-300 p-4 overflow-y-auto border-r border-gray-700">
-            <h2 className="text-sm font-bold mb-4 text-white">Files</h2>
-            {loading ? (
-              <div className="flex justify-center">
-                <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
-              </div>
-            ) : (
-              renderFileTree(files)
-            )}
-          </div>
-
-          {/* Main Panel */}
-          <div className="flex-1 flex flex-col bg-gray-900">
-            {/* Editor Tab */}
-            <div className="flex-1 flex flex-col" style={{ display: currentTab === 0 ? 'flex' : 'none' }}>
-              {selectedFile ? (
-                <>
-                  <Editor
-                    height="100%"
-                    language={getLanguageFromFilename(selectedFile.name)}
-                    value={fileContent}
-                    onChange={handleEditorChange}
-                    theme="vs-dark"
-                      options={{
-                        fontSize: 14,
-                        fontFamily: 'Fira Code, Menlo, Monaco, "Courier New", monospace',
-                        fontLigatures: true,
-                        minimap: { enabled: true },
-                        scrollBeyondLastLine: false,
-                        wordWrap: 'on',
-                        automaticLayout: true,
-                        // IntelliSense and autocomplete
-                        suggestOnTriggerCharacters: true,
-                        quickSuggestions: {
-                          other: true,
-                          comments: true,
-                          strings: true
-                        },
-                        parameterHints: {
-                          enabled: true
-                        },
-                        suggestSelection: 'recentlyUsed',
-                        tabCompletion: 'on',
-                        wordBasedSuggestions: true,
-                        // Code formatting
-                        formatOnPaste: true,
-                        formatOnType: true,
-                        autoClosingBrackets: 'always',
-                        autoClosingQuotes: 'always',
-                        autoClosingOvertype: 'always',
-                        autoIndent: 'full',
-                        // Code navigation
-                        definitionLinkOpensInPeek: false,
-                        gotoLocation: {
-                          multipleReferences: 'goto',
-                          multipleDefinitions: 'goto',
-                          multipleDeclarations: 'goto',
-                          multipleImplementations: 'goto'
-                        },
-                        // Editor appearance
-                        lineNumbers: 'on',
-                        renderLineHighlight: 'all',
-                        renderWhitespace: 'selection',
-                        cursorBlinking: 'smooth',
-                        cursorSmoothCaretAnimation: true,
-                        smoothScrolling: true,
-                        // Bracket matching
-                        matchBrackets: 'always',
-                        bracketPairColorization: {
-                          enabled: true
-                        },
-                        // Code folding
-                        folding: true,
-                        foldingStrategy: 'indentation',
-                        showFoldingControls: 'always',
-                        // Snippets
-                        snippetSuggestions: 'top',
-                        tabSize: 2,
-                        insertSpaces: true,
-                        detectIndentation: true,
-                      }}
-                    />
-                    <div className="bg-blue-600 text-white px-4 py-2 flex justify-between text-xs">
-                      <span>
-                        {selectedFile.name} | UTF-8 | {getLanguageFromFilename(selectedFile.name)}
-                      </span>
-                      <span>
-                        {isModified ? '● Modified' : '✓ Saved'}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center text-gray-500">
-                    <FolderOpen className="w-16 h-16 mb-4" />
-                    <h3 className="text-xl font-semibold mb-2">No file selected</h3>
-                    <p className="text-sm">
-                      Select a file from the explorer to start editing
-                    </p>
-                  </div>
-                )}
-              </div>
-
-            {/* Terminal Tab */}
-            <div className="flex-1 flex flex-col bg-black p-4" style={{ display: currentTab === 1 ? 'flex' : 'none' }}>
-              <div className="flex items-center gap-2 mb-4 flex-wrap">
-                  <h3 className="text-white font-semibold mr-auto">Integrated Terminal</h3>
-                  <div className="flex gap-2">
-                    <button
-                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
-                      onClick={handleInstallDependencies}
-                      disabled={!terminalConnected}
-                    >
-                      <Download className="w-4 h-4" />
-                      Install Packages
-                    </button>
-                    <button
-                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
-                      onClick={handleStartServer}
-                      disabled={!terminalConnected}
-                    >
-                      <Play className="w-4 h-4" />
-                      Start Server
-                    </button>
-                    <button
-                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
-                      onClick={handleStopServer}
-                      disabled={!terminalConnected}
-                    >
-                      <StopCircle className="w-4 h-4" />
-                      Stop Process
-                    </button>
-                    <button
-                      className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 text-sm"
-                      onClick={handleTerminateTerminal}
-                      disabled={!terminalConnected}
-                    >
-                      <X className="w-4 h-4" />
-                      Close Terminal
-                    </button>
-                  </div>
+          {/* File Tree */}
+          {!sidebarCollapsed && (
+            <div className="flex-1 overflow-y-auto p-2">
+              {loading ? (
+                <div className="flex justify-center py-8">
+                  <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
                 </div>
-                
-                {/* Terminal Container - Always render to preserve instance */}
+              ) : (
+                <div className="space-y-1">
+                  {renderFileTree(files)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Main Editor Area */}
+        <div className="flex-1 flex flex-col overflow-hidden">
+          {/* Tab Bar */}
+          <div className="h-9 bg-[#1e1e1e] border-b border-gray-800 flex items-center">
+            <div className="flex items-center h-full">
+              {/* Editor Tab */}
+              <button
+                onClick={() => setCurrentTab(0)}
+                className={`h-full px-4 text-xs font-medium border-r border-gray-800 transition-colors ${
+                  currentTab === 0
+                    ? 'bg-[#1e1e1e] text-white border-t-2 border-t-blue-500'
+                    : 'bg-[#2d2d30] text-gray-400 hover:bg-[#252526]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Code className="w-3.5 h-3.5" />
+                  Editor
+                </div>
+              </button>
+              
+              {/* Terminal Tab */}
+              <button
+                onClick={() => handleTabChange(null, 1)}
+                className={`h-full px-4 text-xs font-medium border-r border-gray-800 transition-colors ${
+                  currentTab === 1
+                    ? 'bg-[#1e1e1e] text-white border-t-2 border-t-blue-500'
+                    : 'bg-[#2d2d30] text-gray-400 hover:bg-[#252526]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <TerminalIcon className="w-3.5 h-3.5" />
+                  Terminal
+                </div>
+              </button>
+              
+              {/* Preview Tab */}
+              <button
+                onClick={() => setCurrentTab(2)}
+                className={`h-full px-4 text-xs font-medium border-r border-gray-800 transition-colors ${
+                  currentTab === 2
+                    ? 'bg-[#1e1e1e] text-white border-t-2 border-t-blue-500'
+                    : 'bg-[#2d2d30] text-gray-400 hover:bg-[#252526]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Eye className="w-3.5 h-3.5" />
+                  Preview
+                </div>
+              </button>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="ml-auto flex items-center gap-1 px-2">
+              {currentTab === 0 && (
+                <button
+                  onClick={saveFile}
+                  disabled={!selectedFile || saving || !isModified}
+                  className="p-1.5 rounded hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Save File (Ctrl+S)"
+                >
+                  {saving ? (
+                    <Loader2 className="w-4 h-4 text-blue-400 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4 text-gray-400" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Content Area */}
+          <div className="flex-1 overflow-hidden relative">
+            {/* Editor Tab */}
+            <div 
+              className="absolute inset-0 flex flex-col bg-[#1e1e1e]" 
+              style={{ display: currentTab === 0 ? 'flex' : 'none' }}
+            >
+              {selectedFile ? (
+                <Editor
+                  height="100%"
+                  language={getLanguageFromFilename(selectedFile.name)}
+                  value={fileContent}
+                  onChange={handleEditorChange}
+                  theme="vs-dark"
+                  loading={
+                    <div className="flex items-center justify-center h-full bg-[#1e1e1e]">
+                      <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+                    </div>
+                  }
+                  options={{
+                    fontSize: 13,
+                    fontFamily: 'Fira Code, Menlo, Monaco, "Courier New", monospace',
+                    fontLigatures: true,
+                    minimap: { enabled: true },
+                    scrollBeyondLastLine: false,
+                    wordWrap: 'on',
+                    automaticLayout: true,
+                    suggestOnTriggerCharacters: true,
+                    quickSuggestions: { other: true, comments: true, strings: true },
+                    parameterHints: { enabled: true },
+                    suggestSelection: 'recentlyUsed',
+                    tabCompletion: 'on',
+                    wordBasedSuggestions: true,
+                    formatOnPaste: true,
+                    formatOnType: true,
+                    autoClosingBrackets: 'always',
+                    autoClosingQuotes: 'always',
+                    autoClosingOvertype: 'always',
+                    autoIndent: 'full',
+                    lineNumbers: 'on',
+                    renderLineHighlight: 'all',
+                    renderWhitespace: 'selection',
+                    cursorBlinking: 'smooth',
+                    cursorSmoothCaretAnimation: true,
+                    smoothScrolling: true,
+                    matchBrackets: 'always',
+                    bracketPairColorization: { enabled: true },
+                    folding: true,
+                    foldingStrategy: 'indentation',
+                    showFoldingControls: 'always',
+                    snippetSuggestions: 'top',
+                    tabSize: 2,
+                    insertSpaces: true,
+                    detectIndentation: true,
+                  }}
+                />
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center text-gray-500 bg-[#1e1e1e]">
+                  <FileCode className="w-16 h-16 mb-4 text-gray-700" />
+                  <h3 className="text-lg font-medium mb-2 text-gray-400">No file selected</h3>
+                  <p className="text-sm text-gray-600">Select a file from the explorer to start editing</p>
+                </div>
+              )}
+            </div>
+            {/* Terminal Tab */}
+            <div 
+              className="absolute inset-0 flex flex-col bg-black" 
+              style={{ display: currentTab === 1 ? 'flex' : 'none' }}
+            >
+              {/* Terminal Toolbar */}
+              <div className="h-9 bg-[#1e1e1e] border-b border-gray-800 flex items-center px-3 gap-2">
+                <button
+                  className="px-2 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  onClick={handleInstallDependencies}
+                  disabled={!terminalConnected}
+                  title="Install Dependencies"
+                >
+                  <Download className="w-3 h-3" />
+                  Install
+                </button>
+                <button
+                  className="px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  onClick={handleStartServer}
+                  disabled={!terminalConnected}
+                  title="Start Server"
+                >
+                  <Play className="w-3 h-3" />
+                  Run
+                </button>
+                <button
+                  className="px-2 py-1 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  onClick={handleStopServer}
+                  disabled={!terminalConnected}
+                  title="Stop Process"
+                >
+                  <StopCircle className="w-3 h-3" />
+                  Stop
+                </button>
+                <div className="flex-1"></div>
+                <button
+                  className="px-2 py-1 text-xs bg-orange-600 hover:bg-orange-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  onClick={handleTerminateTerminal}
+                  disabled={!terminalConnected}
+                  title="Close Terminal"
+                >
+                  <X className="w-3 h-3" />
+                  Close
+                </button>
+              </div>
+
+              {/* Terminal Container */}
+              <div className="flex-1 relative">
                 <div 
-                  className="flex-1 bg-black rounded-lg" 
+                  className="absolute inset-0 bg-black" 
                   ref={terminalRef}
                   style={{ display: terminalConnected || manuallyClosedTerminal ? 'block' : 'none' }}
-                  onTransitionEnd={() => {
-                    console.log('[Terminal Container] Transition ended');
-                    console.log('[Terminal Container] Display:', window.getComputedStyle(terminalRef.current).display);
-                  }}
                 />
                 
                 {/* Loading State */}
                 {!terminalConnected && !manuallyClosedTerminal && (
-                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
-                    <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-2" />
-                    <p className="text-gray-400 text-sm">
-                      Connecting to terminal...
-                    </p>
-                    <p className="text-gray-500 text-xs mt-2">
-                      Debug: terminalRef={terminalRef.current ? 'exists' : 'null'}
-                    </p>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1e1e1e]">
+                    <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-3" />
+                    <p className="text-gray-400 text-sm">Connecting to terminal...</p>
                   </div>
                 )}
                 
                 {/* Reconnect State */}
                 {manuallyClosedTerminal && !terminalConnected && (
-                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
-                    <TerminalIcon className="w-16 h-16 text-gray-500 mb-4" />
-                    <p className="text-gray-400 text-lg mb-4">Terminal Closed</p>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1e1e1e]">
+                    <TerminalIcon className="w-16 h-16 text-gray-600 mb-4" />
+                    <p className="text-gray-400 text-base mb-4">Terminal Closed</p>
                     <button
                       onClick={handleReconnectTerminal}
-                      className="px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:shadow-lg hover:scale-105 transition-all duration-200 flex items-center gap-2"
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors flex items-center gap-2"
                     >
-                      <RefreshCw className="w-5 h-5" />
+                      <RefreshCw className="w-4 h-4" />
                       Reconnect Terminal
                     </button>
                   </div>
                 )}
+              </div>
             </div>
 
             {/* Preview Tab */}
-            <div className="flex-1 flex flex-col bg-white" style={{ display: currentTab === 2 ? 'flex' : 'none' }}>
-              <div className="bg-gray-100 p-2 border-b border-gray-300 flex items-center gap-2">
-                  <span className="text-sm font-medium text-gray-700">Preview:</span>
-                  <input
-                    type="text"
-                    className="flex-1 px-3 py-1 bg-white border border-gray-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    value={previewUrl || `http://localhost:${previewPort}`}
-                    onChange={(e) => setPreviewUrl(e.target.value)}
-                    placeholder="http://localhost:3000"
-                  />
-                  <button
-                    onClick={refreshPreview}
-                    className="p-2 rounded-lg hover:bg-gray-200 transition-colors"
-                    title="Refresh"
-                  >
-                    <RefreshCw className="w-4 h-4 text-gray-700" />
-                  </button>
-                </div>
+            <div 
+              className="absolute inset-0 flex flex-col bg-white" 
+              style={{ display: currentTab === 2 ? 'flex' : 'none' }}
+            >
+              {/* Preview Toolbar */}
+              <div className="h-9 bg-[#f3f3f3] border-b border-gray-300 flex items-center px-3 gap-2">
+                <span className="text-xs text-gray-600 font-medium">URL:</span>
+                <input
+                  type="text"
+                  className="flex-1 px-2 py-1 text-xs bg-white border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  value={previewUrl || `http://localhost:${previewPort}`}
+                  onChange={(e) => setPreviewUrl(e.target.value)}
+                  placeholder="http://localhost:3000"
+                />
+                <button
+                  onClick={refreshPreview}
+                  className="p-1 rounded hover:bg-gray-200 transition-colors"
+                  title="Refresh Preview"
+                >
+                  <RefreshCw className="w-4 h-4 text-gray-600" />
+                </button>
+              </div>
+
+              {/* Preview Content */}
+              <div className="flex-1 relative bg-white">
                 {previewUrl ? (
                   <iframe
                     ref={iframeRef}
                     src={previewUrl}
-                    className="flex-1 border-0 w-full bg-white"
+                    className="absolute inset-0 w-full h-full border-0"
                     title="Live Preview"
                   />
                 ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center text-gray-500">
-                    <Eye className="w-16 h-16 mb-4" />
-                    <h3 className="text-xl font-semibold mb-2">No Preview Available</h3>
-                    <p className="text-sm mb-4">
-                      Start your development server first using the Terminal tab
-                    </p>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 bg-gray-50">
+                    <Eye className="w-16 h-16 mb-4 text-gray-300" />
+                    <h3 className="text-lg font-medium mb-2 text-gray-600">No Preview Available</h3>
+                    <p className="text-sm mb-4 text-gray-500">Start your development server first</p>
                     <button
                       onClick={() => setCurrentTab(1)}
-                      className="px-6 py-2 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:shadow-lg transition-all duration-200"
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors flex items-center gap-2"
                     >
+                      <TerminalIcon className="w-4 h-4" />
                       Go to Terminal
                     </button>
                   </div>
                 )}
               </div>
+            </div>
           </div>
-        </Split>
+
+          {/* Status Bar */}
+          <div className="h-6 bg-[#007acc] flex items-center justify-between px-3 text-xs text-white">
+            <div className="flex items-center gap-4">
+              <span>{selectedFile ? `${selectedFile.name}` : 'No file open'}</span>
+              {selectedFile && (
+                <>
+                  <span>|</span>
+                  <span>{getLanguageFromFilename(selectedFile.name)}</span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-4">
+              {currentTab === 1 && (
+                <span className={terminalConnected ? 'text-green-200' : 'text-red-200'}>
+                  {terminalConnected ? '● Connected' : '○ Disconnected'}
+                </span>
+              )}
+              <span>UTF-8</span>
+              <span>LF</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
 };
 
 export default EnhancedCodeEditor;
+

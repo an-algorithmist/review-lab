@@ -94,7 +94,8 @@ const createProject = async (req, res, next) => {
     console.log('=== CREATE PROJECT DEBUG ===');
     console.log('User:', req.user ? { id: req.user._id, role: req.user.role } : 'NOT AUTHENTICATED');
     console.log('Body:', req.body);
-    console.log('Files:', req.files ? Object.keys(req.files) : 'NO FILES');
+    console.log('Files:', req.files);
+    console.log('File keys:', req.files ? Object.keys(req.files) : 'NO FILES');
     
     // Only students can create projects
     if (req.user.role !== 'student') {
@@ -109,9 +110,12 @@ const createProject = async (req, res, next) => {
     console.log('req.files.latexFile exists:', !!(req.files && req.files.latexFile));
     
     // Check if files were uploaded
-    if (!req.files || !req.files.zipFile || req.files.zipFile.length === 0 || 
-        !req.files.latexFile || req.files.latexFile.length === 0) {
+    // Note: multer.fields() returns arrays, so check if array exists and has at least one file
+    if (!req.files || 
+        !req.files.zipFile || !Array.isArray(req.files.zipFile) || req.files.zipFile.length === 0 || 
+        !req.files.latexFile || !Array.isArray(req.files.latexFile) || req.files.latexFile.length === 0) {
       console.error('File upload check FAILED');
+      console.error('req.files:', req.files);
       res.status(400);
       throw new Error('Please upload both project zip and LaTeX files');
     }
@@ -151,16 +155,20 @@ const createProject = async (req, res, next) => {
   } catch (error) {
     // Log the full error for debugging
     console.error('=== CREATE PROJECT ERROR ===');
+    console.error('Error name:', error.name);
     console.error('Error message:', error.message);
     console.error('Error stack:', error.stack);
+    console.error('Error full:', JSON.stringify(error, null, 2));
     
     // Delete uploaded files if project creation fails
     if (req.files) {
       try {
         if (req.files.zipFile && req.files.zipFile[0]) {
+          console.log('Deleting zip file:', req.files.zipFile[0].path);
           fs.unlinkSync(req.files.zipFile[0].path);
         }
         if (req.files.latexFile && req.files.latexFile[0]) {
+          console.log('Deleting latex file:', req.files.latexFile[0].path);
           fs.unlinkSync(req.files.latexFile[0].path);
         }
       } catch (fsError) {
