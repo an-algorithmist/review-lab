@@ -23,6 +23,7 @@ import { Terminal as XTerminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import io from 'socket.io-client';
 import 'xterm/css/xterm.css';
+import AIChatPanel from './AIChatPanel';
 
 // Helper to detect file language
 const getLanguageFromFilename = (filename) => {
@@ -98,6 +99,9 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewPort] = useState(3000);
   const iframeRef = useRef(null);
+
+  // AI Chat states
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   useEffect(() => {
     loadProjectFiles();
@@ -948,6 +952,14 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           </div>
         </div>
       </div>
+
+      {/* AI Chat Panel */}
+      <AIChatPanel 
+        isOpen={isChatOpen}
+        onToggle={() => setIsChatOpen(!isChatOpen)}
+        projectId={projectId}
+        currentFile={selectedFile}
+      />
     </div>
   );
 };

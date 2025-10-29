@@ -51,6 +51,7 @@ app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/student', require('./routes/studentRoutes'));
 app.use('/api/proxy', require('./routes/proxyRoutes'));
 app.use('/api/chat', require('./routes/chatRoutes'));
+app.use('/api/ai-chat', require('./routes/aiChatRoutes'));
 
 // Error handling middleware
 app.use(errorHandler);
