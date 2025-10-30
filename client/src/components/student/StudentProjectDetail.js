@@ -11,7 +11,8 @@ import {
   Loader2,
   Calendar,
   FileText,
-  MessageSquare
+  MessageSquare,
+  X
 } from 'lucide-react';
 import { getProject, deleteProject } from '../../redux/actions/projectActions';
 import EnhancedCodeEditor from '../ide/EnhancedCodeEditor';
@@ -301,12 +302,13 @@ const StudentProjectDetail = ({
       {/* Chat Modal */}
       {chatOpen && auth.user && (
         <div className="fixed inset-0 z-50 bg-black bg-opacity-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[80vh] relative">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl h-[80vh] relative">
             <button
               onClick={() => setChatOpen(false)}
-              className="absolute top-4 right-4 z-10 p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors"
+              className="absolute top-4 right-4 z-10 p-2.5 rounded-full bg-white hover:bg-gray-100 transition-all shadow-md hover:shadow-lg"
+              style={{ border: '1px solid rgba(0, 0, 0, 0.1)' }}
             >
-              <ArrowLeft className="w-5 h-5" />
+              <X className="w-5 h-5 text-gray-700" />
             </button>
             <ChatPanel projectId={id} />
           </div>

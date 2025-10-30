@@ -10,6 +10,8 @@ import {
   Bot,
   Lock
 } from 'lucide-react';
+import Aurora from '../effects/Aurora';
+import BlurText from '../effects/BlurText';
 
 /**
  * Landing Page - Premium Apple-inspired design
@@ -115,24 +117,40 @@ const Landing = ({ isAuthenticated }) => {
 
   return (
     <div className="min-h-screen bg-black landing-page">
-      {/* Hero Section - Full viewport with radial gradient */}
+      {/* Hero Section - Full viewport with Aurora background */}
       <section 
         ref={heroRef}
         className="relative min-h-screen flex items-center justify-center overflow-hidden pt-20"
-        style={{
-          background: 'radial-gradient(circle at 50% 50%, rgba(102, 126, 234, 0.1) 0%, rgba(0, 0, 0, 0) 50%)'
-        }}
       >
+        {/* Aurora Background */}
+        <div className="absolute inset-0 w-full h-full opacity-60">
+          <Aurora 
+            colorStops={['#667eea', '#764ba2', '#667eea']}
+            amplitude={1.5}
+            blend={0.6}
+            speed={0.8}
+          />
+        </div>
+        
         {/* Hero Content */}
         <div className="relative z-10 container mx-auto px-6 md:px-10 py-32 text-center max-w-6xl">
-          {/* Main headline with gradient text */}
+          {/* Main headline with gradient text and blur animation */}
           <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-semibold mb-5 leading-tight" style={{ letterSpacing: '-0.02em' }}>
-            <span className="text-[#f5f5f7] block mb-2">
-              Code Review.
-            </span>
-            <span className="bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">
-              Reimagined.
-            </span>
+            <BlurText
+              text="Code Review."
+              delay={50}
+              animateBy="words"
+              direction="top"
+              className="text-[#f5f5f7] block mb-2 justify-center"
+            />
+            <BlurText
+              text="Reimagined."
+              delay={60}
+              animateBy="words"
+              direction="top"
+              className="justify-center"
+              gradient={true}
+            />
           </h1>
           
           <p className="text-lg sm:text-xl md:text-2xl lg:text-3xl text-[#a1a1a6] mb-10 max-w-4xl mx-auto leading-relaxed">
