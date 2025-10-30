@@ -7,9 +7,6 @@ import {
   Code, 
   Terminal as TerminalIcon, 
   Eye, 
-  Play, 
-  Download, 
-  StopCircle, 
   RefreshCw,
   Loader2,
   FileCode,
@@ -102,6 +99,9 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   // AI Chat states
   const [isChatOpen, setIsChatOpen] = useState(false);
+
+  // Close confirmation state
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
   useEffect(() => {
     loadProjectFiles();
@@ -254,17 +254,15 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         console.error('[Terminal Init] Fit error:', fitError);
       }
 
+      // Store refs BEFORE connecting socket
       xtermRef.current = term;
       fitAddonRef.current = fitAddon;
       
       console.log('[Terminal Init] XTerminal stored in refs');
       console.log('[Terminal Init] Terminal element children:', terminalRef.current.children.length);
 
-      xtermRef.current = term;
-      fitAddonRef.current = fitAddon;
-      
-      console.log('[Terminal Init] XTerminal stored in refs');
-      console.log('[Terminal Init] Terminal element children:', terminalRef.current.children.length);
+      // Write initial message to confirm terminal is ready
+      term.writeln('\x1b[36mTerminal initialized. Connecting to session...\x1b[0m');
 
       // Connect to socket - use /terminal namespace with token
       console.log('[Terminal Init] Connecting to socket...');
@@ -284,16 +282,36 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
       socket.on('connected', (data) => {
         console.log('[Terminal Socket] Session connected:', data);
+        if (xtermRef.current) {
+          xtermRef.current.writeln('\x1b[32mSession connected successfully!\x1b[0m');
+        }
+        // Send a newline to get initial prompt
+        setTimeout(() => {
+          if (socket.connected && xtermRef.current) {
+            console.log('[Terminal Socket] Requesting initial prompt...');
+            socket.emit('terminal-input', '\n');
+          }
+        }, 300);
       });
 
       socket.on('output', (data) => {
-        console.log('[Terminal Socket] Received output:', data.substring(0, 50));
-        term.write(data);
+        console.log('[Terminal Socket] Received output (length: ' + data.length + '):', data.substring(0, 100));
+        if (xtermRef.current) {
+          try {
+            xtermRef.current.write(data);
+          } catch (error) {
+            console.error('[Terminal Socket] Error writing to terminal:', error);
+          }
+        } else {
+          console.warn('[Terminal Socket] XTerm instance not available');
+        }
       });
 
       socket.on('error', (data) => {
         console.error('[Terminal Socket] Error:', data);
-        term.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
+        if (xtermRef.current) {
+          xtermRef.current.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
+        }
         toast.error(data.message);
       });
 
@@ -311,8 +329,11 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       // Handle terminal input - ROBUST INPUT HANDLING (same as Terminal.js)
       inputBuffer.current = ""; // Reset buffer
       term.onData((data) => {
-        if (!socket.connected) {
+        if (!socket || !socket.connected) {
           console.warn('[Terminal Input] Input received but socket is not connected');
+          if (xtermRef.current) {
+            xtermRef.current.write('\r\n\x1b[33mTerminal not connected. Please reconnect.\x1b[0m\r\n');
+          }
           return;
         }
 
@@ -324,14 +345,18 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           console.log(`[Terminal Input ${timestamp}] Enter pressed. Sending buffer: "${inputBuffer.current}\\n"`);
           socket.emit('terminal-input', inputBuffer.current + "\n");
           // Local echo for Enter
-          term.write("\r\n");
+          if (xtermRef.current) {
+            xtermRef.current.write("\r\n");
+          }
           inputBuffer.current = ""; // Clear buffer
         } else if (data === "\x7F") {
           // Backspace (DEL)
           if (inputBuffer.current.length > 0) {
             console.log(`[Terminal Input ${timestamp}] Backspace pressed`);
             // Local echo for Backspace
-            term.write("\b \b");
+            if (xtermRef.current) {
+              xtermRef.current.write("\b \b");
+            }
             // Remove last character from buffer
             inputBuffer.current = inputBuffer.current.slice(0, -1);
             // Send backspace to backend
@@ -346,7 +371,9 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           // Printable characters
           console.log(`[Terminal Input ${timestamp}] Printable character: '${data}'. Local echo + buffering`);
           // LOCAL ECHO - show character immediately
-          term.write(data);
+          if (xtermRef.current) {
+            xtermRef.current.write(data);
+          }
           // Add to buffer
           inputBuffer.current += data;
           // Don't send yet - wait for Enter
@@ -409,56 +436,6 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     setTerminalSessionId(null);
   };
 
-  const handleTerminalCommand = (command) => {
-    if (!terminalConnected || !socketRef.current || !socketRef.current.connected) {
-      toast.error('Terminal not connected');
-      return;
-    }
-    // Echo command locally
-    if (xtermRef.current) {
-      xtermRef.current.write(command + '\r\n');
-    }
-    // Send command with newline
-    socketRef.current.emit('terminal-input', command + '\n');
-  };
-
-  // Quick action commands
-  const handleInstallDependencies = () => {
-    // Detect package manager and install
-    const hasPackageJson = files.some(f => f.name === 'package.json');
-    const hasRequirements = files.some(f => f.name === 'requirements.txt');
-    
-    if (hasPackageJson) {
-      handleTerminalCommand('npm install');
-      toast.success('Installing npm packages...');
-    } else if (hasRequirements) {
-      handleTerminalCommand('pip install -r requirements.txt');
-      toast.success('Installing Python packages...');
-    } else {
-      toast.error('No package.json or requirements.txt found');
-    }
-  };
-
-  const handleStartServer = () => {
-    const hasPackageJson = files.some(f => f.name === 'package.json');
-    
-    if (hasPackageJson) {
-      handleTerminalCommand('npm start');
-      toast.success('Starting development server...');
-      // Set preview URL after a delay
-      setTimeout(() => {
-        setPreviewUrl(`/api/proxy/${projectId}/${previewPort}`);
-      }, 3000);
-    } else {
-      toast.error('No package.json found');
-    }
-  };
-
-  const handleStopServer = () => {
-    handleTerminalCommand('\x03'); // Ctrl+C
-    toast.success('Stopping server...');
-  };
-
   const handleTerminateTerminal = () => {
     if (!terminalConnected) {
       toast.error('Terminal not connected');
@@ -482,6 +459,27 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     }
   };
 
+  const handleCloseIDE = () => {
+    // Check if there are unsaved changes
+    if (isModified) {
+      setShowCloseConfirm(true);
+    } else {
+      // No unsaved changes, close directly
+      cleanupTerminal();
+      onClose();
+    }
+  };
+
+  const confirmClose = () => {
+    cleanupTerminal();
+    setShowCloseConfirm(false);
+    onClose();
+  };
+
+  const cancelClose = () => {
+    setShowCloseConfirm(false);
+  };
+
   // Handle tab change
   const handleTabChange = (event, newValue) => {
     console.log('[Tab Change] Switching to tab:', newValue);
@@ -494,8 +492,17 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     
     // Initialize terminal when switching to terminal tab (only if not manually closed and not already connected)
     if (newValue === 1 && !terminalConnected && !manuallyClosedTerminal) {
-      console.log('[Tab Change] Initializing terminal in 100ms...');
-      setTimeout(initializeTerminal, 100);
+      console.log('[Tab Change] Will initialize terminal...');
+      // Wait for DOM to be ready
+      setTimeout(() => {
+        if (terminalRef.current) {
+          console.log('[Tab Change] Terminal ref is ready, initializing...');
+          initializeTerminal();
+        } else {
+          console.error('[Tab Change] Terminal ref not ready after timeout');
+          toast.error('Terminal container not found. Please try again.');
+        }
+      }, 200);
     }
     
     // Refit terminal when switching back to terminal tab
@@ -516,6 +523,10 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             if (rect.width > 0 && rect.height > 0) {
               console.log('[Tab Change] Calling fit...');
               fitAddonRef.current.fit();
+              const { rows, cols } = xtermRef.current;
+              if (socketRef.current && socketRef.current.connected) {
+                socketRef.current.emit('resize', { rows, cols });
+              }
               console.log('[Tab Change] Fit complete');
             } else {
               console.warn('[Tab Change] Terminal container has no dimensions, skipping fit');
@@ -599,26 +610,33 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 h-screen flex flex-col bg-gray-900">
+    <div className="fixed inset-0 h-screen flex flex-col" style={{ background: '#000', zIndex: 99999 }}>
       {/* Top Header Bar - VS Code Style */}
-      <div className="h-10 bg-[#1e1e1e] border-b border-gray-800 flex items-center justify-between px-4">
+      <div className="h-10 flex items-center justify-between px-4" style={{
+        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+      }}>
         <div className="flex items-center gap-3">
-          <FolderOpen className="w-4 h-4 text-blue-400" />
-          <span className="text-xs text-gray-300 font-medium">Project IDE</span>
+          <FolderOpen className="w-4 h-4" style={{ color: '#f5f5f7' }} />
+          <span className="text-xs font-medium" style={{ color: '#f5f5f7' }}>Project IDE</span>
           {selectedFile && (
             <>
-              <span className="text-gray-600">|</span>
-              <span className="text-xs text-gray-400">{selectedFile.name}</span>
-              {isModified && <span className="text-orange-400 text-xs">●</span>}
+              <span style={{ color: '#a1a1a6' }}>|</span>
+              <span className="text-xs" style={{ color: '#f5f5f7' }}>{selectedFile.name}</span>
+              {isModified && <span className="text-xs" style={{ color: '#f59e0b' }}>●</span>}
             </>
           )}
         </div>
         <button
-          onClick={onClose}
-          className="p-1 hover:bg-gray-700 rounded transition-colors"
-          title="Close IDE (Ctrl+W)"
+          onClick={handleCloseIDE}
+          className="p-1 rounded transition-all hover:bg-red-500/20"
+          title="Close IDE"
+          style={{
+            background: 'rgba(255, 255, 255, 0.1)',
+            color: '#f5f5f7'
+          }}
         >
-          <X className="w-4 h-4 text-gray-400" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
@@ -626,25 +644,35 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       <div className="flex flex-1 overflow-hidden">
         {/* Sidebar */}
         <div 
-          className={`bg-[#252526] border-r border-gray-800 transition-all duration-300 ${
+          className={`transition-all duration-300 ${
             sidebarCollapsed ? 'w-12' : 'w-64'
           } flex flex-col`}
+          style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            backdropFilter: 'blur(20px)',
+            borderRight: '1px solid rgba(255, 255, 255, 0.1)'
+          }}
         >
           {/* Sidebar Header */}
-          <div className="h-9 border-b border-gray-800 flex items-center justify-between px-3">
+          <div className="h-9 flex items-center justify-between px-3" style={{
+            borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+          }}>
             {!sidebarCollapsed && (
-              <span className="text-xs text-gray-400 uppercase font-semibold tracking-wide">
+              <span className="text-xs uppercase font-semibold tracking-wide" style={{ color: '#a1a1a6' }}>
                 Explorer
               </span>
             )}
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="p-1 hover:bg-gray-700 rounded transition-colors"
+              className="p-1 rounded transition-all"
+              style={{
+                background: 'rgba(255, 255, 255, 0.1)'
+              }}
             >
               {sidebarCollapsed ? (
-                <ChevronRight className="w-4 h-4 text-gray-400" />
+                <ChevronRight className="w-4 h-4" style={{ color: '#a1a1a6' }} />
               ) : (
-                <ChevronDown className="w-4 h-4 text-gray-400" />
+                <ChevronDown className="w-4 h-4" style={{ color: '#a1a1a6' }} />
               )}
             </button>
           </div>
@@ -654,7 +682,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             <div className="flex-1 overflow-y-auto p-2">
               {loading ? (
                 <div className="flex justify-center py-8">
-                  <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
+                  <Loader2 className="w-5 h-5 animate-spin" style={{ color: '#667eea' }} />
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -668,16 +696,22 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         {/* Main Editor Area */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Tab Bar */}
-          <div className="h-9 bg-[#1e1e1e] border-b border-gray-800 flex items-center">
+          <div className="h-9 flex items-center" style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            backdropFilter: 'blur(20px)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+          }}>
             <div className="flex items-center h-full">
               {/* Editor Tab */}
               <button
                 onClick={() => setCurrentTab(0)}
-                className={`h-full px-4 text-xs font-medium border-r border-gray-800 transition-colors ${
-                  currentTab === 0
-                    ? 'bg-[#1e1e1e] text-white border-t-2 border-t-blue-500'
-                    : 'bg-[#2d2d30] text-gray-400 hover:bg-[#252526]'
-                }`}
+                className="h-full px-4 text-xs font-medium transition-all"
+                style={{
+                  background: currentTab === 0 ? 'rgba(102, 126, 234, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                  color: currentTab === 0 ? '#f5f5f7' : '#a1a1a6',
+                  borderRight: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderTop: currentTab === 0 ? '2px solid #667eea' : 'none'
+                }}
               >
                 <div className="flex items-center gap-2">
                   <Code className="w-3.5 h-3.5" />
@@ -688,11 +722,13 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               {/* Terminal Tab */}
               <button
                 onClick={() => handleTabChange(null, 1)}
-                className={`h-full px-4 text-xs font-medium border-r border-gray-800 transition-colors ${
-                  currentTab === 1
-                    ? 'bg-[#1e1e1e] text-white border-t-2 border-t-blue-500'
-                    : 'bg-[#2d2d30] text-gray-400 hover:bg-[#252526]'
-                }`}
+                className="h-full px-4 text-xs font-medium transition-all"
+                style={{
+                  background: currentTab === 1 ? 'rgba(102, 126, 234, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                  color: currentTab === 1 ? '#f5f5f7' : '#a1a1a6',
+                  borderRight: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderTop: currentTab === 1 ? '2px solid #667eea' : 'none'
+                }}
               >
                 <div className="flex items-center gap-2">
                   <TerminalIcon className="w-3.5 h-3.5" />
@@ -703,11 +739,13 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               {/* Preview Tab */}
               <button
                 onClick={() => setCurrentTab(2)}
-                className={`h-full px-4 text-xs font-medium border-r border-gray-800 transition-colors ${
-                  currentTab === 2
-                    ? 'bg-[#1e1e1e] text-white border-t-2 border-t-blue-500'
-                    : 'bg-[#2d2d30] text-gray-400 hover:bg-[#252526]'
-                }`}
+                className="h-full px-4 text-xs font-medium transition-all"
+                style={{
+                  background: currentTab === 2 ? 'rgba(102, 126, 234, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                  color: currentTab === 2 ? '#f5f5f7' : '#a1a1a6',
+                  borderRight: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderTop: currentTab === 2 ? '2px solid #667eea' : 'none'
+                }}
               >
                 <div className="flex items-center gap-2">
                   <Eye className="w-3.5 h-3.5" />
@@ -722,13 +760,17 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 <button
                   onClick={saveFile}
                   disabled={!selectedFile || saving || !isModified}
-                  className="p-1.5 rounded hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="p-1.5 rounded transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Save File (Ctrl+S)"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.1)',
+                    border: '1px solid rgba(255, 255, 255, 0.1)'
+                  }}
                 >
                   {saving ? (
-                    <Loader2 className="w-4 h-4 text-blue-400 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin" style={{ color: '#667eea' }} />
                   ) : (
-                    <Save className="w-4 h-4 text-gray-400" />
+                    <Save className="w-4 h-4" style={{ color: '#a1a1a6' }} />
                   )}
                 </button>
               )}
@@ -792,10 +834,10 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                   }}
                 />
               ) : (
-                <div className="flex-1 flex flex-col items-center justify-center text-gray-500 bg-[#1e1e1e]">
-                  <FileCode className="w-16 h-16 mb-4 text-gray-700" />
-                  <h3 className="text-lg font-medium mb-2 text-gray-400">No file selected</h3>
-                  <p className="text-sm text-gray-600">Select a file from the explorer to start editing</p>
+                <div className="flex-1 flex flex-col items-center justify-center bg-[#1e1e1e]">
+                  <FileCode className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
+                  <h3 className="text-lg font-medium mb-2" style={{ color: '#f5f5f7' }}>No file selected</h3>
+                  <p className="text-sm" style={{ color: '#a1a1a6' }}>Select a file from the explorer to start editing</p>
                 </div>
               )}
             </div>
@@ -805,40 +847,22 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               style={{ display: currentTab === 1 ? 'flex' : 'none' }}
             >
               {/* Terminal Toolbar */}
-              <div className="h-9 bg-[#1e1e1e] border-b border-gray-800 flex items-center px-3 gap-2">
-                <button
-                  className="px-2 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                  onClick={handleInstallDependencies}
-                  disabled={!terminalConnected}
-                  title="Install Dependencies"
-                >
-                  <Download className="w-3 h-3" />
-                  Install
-                </button>
-                <button
-                  className="px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                  onClick={handleStartServer}
-                  disabled={!terminalConnected}
-                  title="Start Server"
-                >
-                  <Play className="w-3 h-3" />
-                  Run
-                </button>
-                <button
-                  className="px-2 py-1 text-xs bg-red-600 hover:bg-red-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                  onClick={handleStopServer}
-                  disabled={!terminalConnected}
-                  title="Stop Process"
-                >
-                  <StopCircle className="w-3 h-3" />
-                  Stop
-                </button>
+              <div className="h-9 flex items-center px-3 gap-2" style={{
+                background: 'rgba(255, 255, 255, 0.05)',
+                backdropFilter: 'blur(20px)',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+              }}>
                 <div className="flex-1"></div>
                 <button
-                  className="px-2 py-1 text-xs bg-orange-600 hover:bg-orange-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  className="px-2 py-1 text-xs rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
                   onClick={handleTerminateTerminal}
                   disabled={!terminalConnected}
                   title="Close Terminal"
+                  style={{
+                    background: 'rgba(249, 115, 22, 0.3)',
+                    border: '1px solid rgba(249, 115, 22, 0.5)',
+                    color: '#f5f5f7'
+                  }}
                 >
                   <X className="w-3 h-3" />
                   Close
@@ -847,28 +871,39 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
               {/* Terminal Container */}
               <div className="flex-1 relative">
+                {/* Terminal Element - Always rendered but visibility controlled */}
                 <div 
                   className="absolute inset-0 bg-black" 
                   ref={terminalRef}
-                  style={{ display: terminalConnected || manuallyClosedTerminal ? 'block' : 'none' }}
+                  style={{ 
+                    visibility: terminalConnected || (!terminalConnected && !manuallyClosedTerminal && terminalSessionId) ? 'visible' : 'hidden',
+                    zIndex: 1
+                  }}
                 />
                 
                 {/* Loading State */}
                 {!terminalConnected && !manuallyClosedTerminal && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1e1e1e]">
-                    <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-3" />
-                    <p className="text-gray-400 text-sm">Connecting to terminal...</p>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: '#000', zIndex: 2 }}>
+                    <Loader2 className="w-8 h-8 animate-spin mb-3" style={{ color: '#667eea' }} />
+                    <p className="text-sm" style={{ color: '#f5f5f7' }}>Connecting to terminal...</p>
+                    <p className="text-xs mt-2" style={{ color: '#a1a1a6' }}>
+                      {terminalSessionId ? 'Establishing socket connection...' : 'Starting session...'}
+                    </p>
                   </div>
                 )}
                 
                 {/* Reconnect State */}
                 {manuallyClosedTerminal && !terminalConnected && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1e1e1e]">
-                    <TerminalIcon className="w-16 h-16 text-gray-600 mb-4" />
-                    <p className="text-gray-400 text-base mb-4">Terminal Closed</p>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: '#000', zIndex: 2 }}>
+                    <TerminalIcon className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
+                    <p className="text-base mb-4" style={{ color: '#f5f5f7' }}>Terminal Closed</p>
                     <button
                       onClick={handleReconnectTerminal}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors flex items-center gap-2"
+                      className="px-4 py-2 rounded-lg transition-all flex items-center gap-2"
+                      style={{
+                        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                        color: '#f5f5f7'
+                      }}
                     >
                       <RefreshCw className="w-4 h-4" />
                       Reconnect Terminal
@@ -884,21 +919,34 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               style={{ display: currentTab === 2 ? 'flex' : 'none' }}
             >
               {/* Preview Toolbar */}
-              <div className="h-9 bg-[#f3f3f3] border-b border-gray-300 flex items-center px-3 gap-2">
-                <span className="text-xs text-gray-600 font-medium">URL:</span>
+              <div className="h-9 flex items-center px-3 gap-2" style={{
+                background: 'rgba(255, 255, 255, 0.95)',
+                backdropFilter: 'blur(20px)',
+                borderBottom: '1px solid rgba(0, 0, 0, 0.1)'
+              }}>
+                <span className="text-xs font-medium" style={{ color: '#6b7280' }}>URL:</span>
                 <input
                   type="text"
-                  className="flex-1 px-2 py-1 text-xs bg-white border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="flex-1 px-2 py-1 text-xs rounded focus:outline-none"
                   value={previewUrl || `http://localhost:${previewPort}`}
                   onChange={(e) => setPreviewUrl(e.target.value)}
                   placeholder="http://localhost:3000"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.8)',
+                    border: '1px solid rgba(0, 0, 0, 0.1)',
+                    color: '#000'
+                  }}
                 />
                 <button
                   onClick={refreshPreview}
-                  className="p-1 rounded hover:bg-gray-200 transition-colors"
+                  className="p-1 rounded transition-all"
                   title="Refresh Preview"
+                  style={{
+                    background: 'rgba(102, 126, 234, 0.1)',
+                    color: '#667eea'
+                  }}
                 >
-                  <RefreshCw className="w-4 h-4 text-gray-600" />
+                  <RefreshCw className="w-4 h-4" />
                 </button>
               </div>
 
@@ -912,13 +960,17 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                     title="Live Preview"
                   />
                 ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 bg-gray-50">
-                    <Eye className="w-16 h-16 mb-4 text-gray-300" />
-                    <h3 className="text-lg font-medium mb-2 text-gray-600">No Preview Available</h3>
-                    <p className="text-sm mb-4 text-gray-500">Start your development server first</p>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: 'rgba(249, 250, 251, 0.95)' }}>
+                    <Eye className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
+                    <h3 className="text-lg font-medium mb-2" style={{ color: '#4b5563' }}>No Preview Available</h3>
+                    <p className="text-sm mb-4" style={{ color: '#6b7280' }}>Start your development server first</p>
                     <button
                       onClick={() => setCurrentTab(1)}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors flex items-center gap-2"
+                      className="px-4 py-2 rounded-lg transition-all flex items-center gap-2"
+                      style={{
+                        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                        color: '#fff'
+                      }}
                     >
                       <TerminalIcon className="w-4 h-4" />
                       Go to Terminal
@@ -930,19 +982,22 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
           </div>
 
           {/* Status Bar */}
-          <div className="h-6 bg-[#007acc] flex items-center justify-between px-3 text-xs text-white">
+          <div className="h-6 flex items-center justify-between px-3 text-xs" style={{
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            color: '#f5f5f7'
+          }}>
             <div className="flex items-center gap-4">
               <span>{selectedFile ? `${selectedFile.name}` : 'No file open'}</span>
               {selectedFile && (
                 <>
-                  <span>|</span>
+                  <span style={{ opacity: 0.6 }}>|</span>
                   <span>{getLanguageFromFilename(selectedFile.name)}</span>
                 </>
               )}
             </div>
             <div className="flex items-center gap-4">
               {currentTab === 1 && (
-                <span className={terminalConnected ? 'text-green-200' : 'text-red-200'}>
+                <span style={{ color: terminalConnected ? '#22c55e' : '#ef4444' }}>
                   {terminalConnected ? '● Connected' : '○ Disconnected'}
                 </span>
               )}
@@ -960,6 +1015,66 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         projectId={projectId}
         currentFile={selectedFile}
       />
+
+      {/* Close Confirmation Modal */}
+      {showCloseConfirm && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100000 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(239, 68, 68, 0.2)' }}>
+                <X className="w-6 h-6" style={{ color: '#ef4444' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Close IDE?
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: '#a1a1a6' }}>
+                  {isModified 
+                    ? 'You have unsaved changes. Are you sure you want to close the IDE? Your changes will be lost.'
+                    : 'Are you sure you want to close the IDE?'
+                  }
+                </p>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={cancelClose}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmClose}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                  color: '#fff'
+                }}
+              >
+                {isModified ? 'Close Anyway' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

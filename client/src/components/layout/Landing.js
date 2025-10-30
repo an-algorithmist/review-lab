@@ -1,20 +1,48 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link, Redirect } from 'react-router-dom';
 import { connect } from 'react-redux';
 import PropTypes from 'prop-types';
-import { FolderOpen, Terminal, Code2 } from 'lucide-react';
+import { 
+  Upload, 
+  Terminal, 
+  Code2, 
+  MessageSquare,
+  Bot,
+  Lock
+} from 'lucide-react';
 
 /**
- * Landing Page - Modern Apple-inspired design
- * Features: Gradient hero, smooth animations, glassmorphism cards
+ * Landing Page - Premium Apple-inspired design
+ * Features: Glassmorphism, gradient text, smooth scroll animations, floating elements
  */
 const Landing = ({ isAuthenticated }) => {
+  const heroRef = useRef(null);
+  const featuresRef = useRef(null);
+
   useEffect(() => {
-    // Add entrance animation class
-    const hero = document.querySelector('.hero-section');
-    if (hero) {
-      hero.classList.add('animate-fade-in');
-    }
+    // Intersection Observer for scroll animations
+    const observerOptions = {
+      threshold: 0.1,
+      rootMargin: '0px 0px -100px 0px'
+    };
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('animate-slide-up');
+          entry.target.style.opacity = '1';
+        }
+      });
+    }, observerOptions);
+
+    // Observe all feature cards
+    const cards = document.querySelectorAll('.feature-card');
+    cards.forEach(card => {
+      card.style.opacity = '0';
+      observer.observe(card);
+    });
+
+    return () => observer.disconnect();
   }, []);
 
   if (isAuthenticated) {
@@ -23,107 +51,174 @@ const Landing = ({ isAuthenticated }) => {
 
   const features = [
     {
-      icon: FolderOpen,
-      title: 'Project Submission',
-      description: 'Students can easily submit their projects including source code, LaTeX documentation, and project details.',
-      gradient: 'from-blue-500 to-purple-600',
+      icon: Upload,
+      title: 'Smart Submissions',
+      description: 'Students can easily submit projects with descriptions, zip files, and LaTeX documentation all in one place.',
+      gradient: 'from-[#667eea] to-[#764ba2]'
     },
     {
       icon: Terminal,
-      title: 'Interactive Terminal',
-      description: 'Administrators can run and test student projects through an interactive web terminal with full command-line access.',
-      gradient: 'from-purple-500 to-pink-600',
+      title: 'Containerized Terminal',
+      description: 'Execute commands safely in Docker containers, providing a secure sandbox environment for code testing.',
+      gradient: 'from-[#667eea] to-[#764ba2]'
     },
     {
       icon: Code2,
-      title: 'Project Management',
-      description: 'Track project status, provide feedback, and download project files for offline review.',
-      gradient: 'from-pink-500 to-orange-600',
+      title: 'Integrated IDE',
+      description: 'Edit code directly in the browser with a full-featured IDE complete with syntax highlighting and intelligent suggestions.',
+      gradient: 'from-[#667eea] to-[#764ba2]'
     },
+    {
+      icon: MessageSquare,
+      title: 'Real-Time Chat',
+      description: 'Instant communication between students and reviewers with Socket.io powered messaging for seamless collaboration.',
+      gradient: 'from-[#667eea] to-[#764ba2]'
+    },
+    {
+      icon: Bot,
+      title: 'AI Assistant',
+      description: 'OpenAI integration helps both students and reviewers with code suggestions, debugging, and best practices.',
+      gradient: 'from-[#667eea] to-[#764ba2]'
+    },
+    {
+      icon: Lock,
+      title: 'Dual Access',
+      description: 'Separate login portals for students and reviewers, each with tailored workflows and permissions.',
+      gradient: 'from-[#667eea] to-[#764ba2]'
+    }
+  ];
+
+
+
+  const workflow = [
+    {
+      step: '01',
+      title: 'Submit',
+      description: 'Students log in and upload their projects with all necessary files and documentation'
+    },
+    {
+      step: '02',
+      title: 'Review',
+      description: 'Reviewers access submissions and begin examining code in the integrated IDE'
+    },
+    {
+      step: '03',
+      title: 'Collaborate',
+      description: 'Real-time chat enables instant feedback and clarification between both parties'
+    },
+    {
+      step: '04',
+      title: 'Improve',
+      description: 'Students iterate on feedback with AI assistance and containerized testing'
+    }
   ];
 
   return (
-    <div className="min-h-screen">
-      {/* Hero Section with Gradient Background */}
-      <section className="hero-section relative min-h-[600px] flex items-center justify-center overflow-hidden bg-gradient-to-br from-blue-600 via-purple-600 to-purple-800">
-        {/* Animated mesh gradient overlay */}
-        <div className="absolute inset-0 opacity-30">
-          <div className="absolute top-0 left-0 w-96 h-96 bg-blue-400 rounded-full mix-blend-multiply filter blur-3xl animate-pulse" />
-          <div className="absolute top-0 right-0 w-96 h-96 bg-purple-400 rounded-full mix-blend-multiply filter blur-3xl animate-pulse" style={{ animationDelay: '700ms' }} />
-          <div className="absolute bottom-0 left-1/2 w-96 h-96 bg-pink-400 rounded-full mix-blend-multiply filter blur-3xl animate-pulse" style={{ animationDelay: '1000ms' }} />
-        </div>
-
+    <div className="min-h-screen bg-black landing-page">
+      {/* Hero Section - Full viewport with radial gradient */}
+      <section 
+        ref={heroRef}
+        className="relative min-h-screen flex items-center justify-center overflow-hidden pt-20"
+        style={{
+          background: 'radial-gradient(circle at 50% 50%, rgba(102, 126, 234, 0.1) 0%, rgba(0, 0, 0, 0) 50%)'
+        }}
+      >
         {/* Hero Content */}
-        <div className="relative z-10 container mx-auto px-4 py-20 text-center">
-          <h1 className="text-5xl md:text-7xl font-bold text-white mb-6 leading-tight">
-            Student Project
-            <br />
-            Management System
+        <div className="relative z-10 container mx-auto px-6 md:px-10 py-32 text-center max-w-6xl">
+          {/* Main headline with gradient text */}
+          <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-semibold mb-5 leading-tight" style={{ letterSpacing: '-0.02em' }}>
+            <span className="text-[#f5f5f7] block mb-2">
+              Code Review.
+            </span>
+            <span className="bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">
+              Reimagined.
+            </span>
           </h1>
           
-          <p className="text-xl md:text-2xl text-white/90 mb-12 max-w-3xl mx-auto font-light">
-            A platform for students to submit projects and for administrators to review them with an interactive terminal
+          <p className="text-lg sm:text-xl md:text-2xl lg:text-3xl text-[#a1a1a6] mb-10 max-w-4xl mx-auto leading-relaxed">
+            A powerful platform where students submit projects and reviewers provide real-time feedback through an integrated IDE, live chat, and AI assistance.
           </p>
 
-          <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
+          {/* CTA Buttons */}
+          <div className="flex flex-col sm:flex-row gap-5 justify-center items-center">
             <Link
               to="/student/login"
-              className="px-8 py-4 rounded-2xl font-semibold text-lg transition-all duration-300 bg-white text-blue-600 hover:bg-white/90 shadow-lg hover:shadow-xl hover:scale-105 focus:outline-none focus:ring-4 focus:ring-white/50"
+              className="px-10 py-4 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] text-white text-base md:text-lg font-medium transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_rgba(102,126,234,0.4)] inline-block"
             >
-              Student Login
+              Get Started
             </Link>
             
             <Link
               to="/admin/login"
-              className="px-8 py-4 rounded-2xl font-semibold text-lg transition-all duration-300 bg-white/10 text-white border-2 border-white/30 backdrop-blur-sm hover:bg-white/20 hover:border-white/50 shadow-lg hover:shadow-xl hover:scale-105 focus:outline-none focus:ring-4 focus:ring-white/50"
+              className="px-10 py-4 rounded-full bg-transparent text-[#667eea] text-base md:text-lg font-medium border-2 border-[#667eea] transition-all duration-300 hover:bg-[rgba(102,126,234,0.1)] inline-block"
             >
-              Admin Login
+              Learn More
             </Link>
-          </div>
-        </div>
-
-        {/* Scroll indicator */}
-        <div className="absolute bottom-8 left-1/2 transform -translate-x-1/2 animate-bounce">
-          <div className="w-6 h-10 rounded-full border-2 border-white/30 flex items-start justify-center p-2">
-            <div className="w-1.5 h-3 bg-white/50 rounded-full" />
           </div>
         </div>
       </section>
 
-      {/* Features Section */}
-      <section className="py-20 bg-gray-50">
-        <div className="container mx-auto px-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto">
+      {/* Core Features Section - Premium Glassmorphism */}
+      <section id="features" ref={featuresRef} className="py-32 px-6 md:px-10 bg-black relative overflow-hidden">
+        {/* Background gradient orbs */}
+        <div className="absolute top-0 left-1/4 w-96 h-96 bg-[#667eea] opacity-10 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-[#764ba2] opacity-10 rounded-full blur-3xl" />
+        
+        <div className="container mx-auto max-w-6xl relative z-10">
+          {/* Section header */}
+          <div className="text-center mb-20">
+            <h2 className="text-4xl sm:text-5xl md:text-6xl font-semibold mb-4" style={{ letterSpacing: '-0.02em' }}>
+              <span className="bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">
+                Powerful Features
+              </span>
+            </h2>
+            <p className="text-[#a1a1a6] text-lg mt-6 max-w-2xl mx-auto">
+              Everything you need for seamless code review and collaboration
+            </p>
+          </div>
+
+          {/* Feature cards grid - Premium Glassmorphism */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {features.map((feature, index) => {
               const Icon = feature.icon;
               return (
                 <div
                   key={feature.title}
-                  className="group transform transition-all duration-300 hover:-translate-y-2"
-                  style={{ animationDelay: `${index * 100}ms` }}
+                  className="feature-card group"
+                  style={{ 
+                    opacity: 0,
+                    animationDelay: `${index * 150}ms`
+                  }}
                 >
-                  <div className="relative h-full p-8 rounded-3xl bg-white shadow-lg hover:shadow-2xl transition-all duration-500 border border-gray-200 overflow-hidden">
-                    {/* Gradient border on hover */}
-                    <div 
-                      className={`absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br ${feature.gradient} rounded-3xl blur-xl`}
-                      style={{ zIndex: -1 }} 
-                    />
-
-                    {/* Icon with gradient */}
-                    <div className={`w-16 h-16 mb-6 rounded-2xl flex items-center justify-center bg-gradient-to-br ${feature.gradient} shadow-lg transform group-hover:scale-110 transition-transform duration-300`}>
-                      <Icon className="w-8 h-8 text-white" />
+                  {/* Glassmorphism card with premium styling */}
+                  <div 
+                    className="relative h-full p-8 rounded-3xl overflow-hidden transition-all duration-500 hover:scale-105"
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      backdropFilter: 'blur(20px)',
+                      WebkitBackdropFilter: 'blur(20px)',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+                    }}
+                  >
+                    {/* Gradient glow on hover */}
+                    <div className="absolute inset-0 bg-gradient-to-br from-[#667eea]/10 to-[#764ba2]/10 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                    
+                    {/* Icon container with gradient */}
+                    <div className={`relative w-16 h-16 mb-6 rounded-2xl flex items-center justify-center bg-gradient-to-br ${feature.gradient} transform group-hover:scale-110 transition-all duration-500 shadow-lg`}>
+                      <Icon className="w-8 h-8 text-white" strokeWidth={1.5} />
                     </div>
 
-                    <h3 className="text-2xl font-semibold mb-4 text-gray-900">
+                    <h3 className="relative text-xl font-semibold mb-3 text-[#f5f5f7] group-hover:text-transparent group-hover:bg-gradient-to-r group-hover:from-[#667eea] group-hover:to-[#764ba2] group-hover:bg-clip-text transition-all duration-500">
                       {feature.title}
                     </h3>
                     
-                    <p className="text-gray-600 leading-relaxed">
+                    <p className="relative text-[#a1a1a6] leading-relaxed text-sm">
                       {feature.description}
                     </p>
 
-                    {/* Decorative gradient line */}
-                    <div className={`absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r ${feature.gradient} transform scale-x-0 group-hover:scale-x-100 transition-transform duration-500 origin-left`} />
+                    {/* Bottom gradient line */}
+                    <div className={`absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r ${feature.gradient} transform scale-x-0 group-hover:scale-x-100 transition-transform duration-500 origin-left`} />
                   </div>
                 </div>
               );
@@ -131,6 +226,66 @@ const Landing = ({ isAuthenticated }) => {
           </div>
         </div>
       </section>
+
+      {/* How It Works Section */}
+      <section id="workflow" className="py-32 px-6 md:px-10 bg-gradient-to-b from-[rgba(102,126,234,0.05)] to-black">
+        <div className="container mx-auto max-w-6xl">
+          <div className="text-center mb-20">
+            <h2 className="text-4xl sm:text-5xl md:text-6xl font-semibold mb-4 text-[#f5f5f7]" style={{ letterSpacing: '-0.02em' }}>
+              How It Works
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 lg:gap-16">
+            {workflow.map((item, index) => (
+              <div key={item.step} className="text-center">
+                {/* Step number circle */}
+                <div className="w-20 h-20 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] flex items-center justify-center mx-auto mb-6 text-3xl font-semibold text-white">
+                  {index + 1}
+                </div>
+                <h3 className="text-2xl font-semibold text-[#f5f5f7] mb-4">
+                  {item.title}
+                </h3>
+                <p className="text-[#a1a1a6] leading-relaxed">
+                  {item.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+
+
+      {/* Final CTA Section */}
+      <section className="py-32 px-6 md:px-10 bg-black">
+        <div className="container mx-auto max-w-4xl text-center">
+          <h2 className="text-4xl sm:text-5xl md:text-6xl font-semibold mb-4 text-[#f5f5f7]" style={{ letterSpacing: '-0.02em' }}>
+            Ready to transform your code review process?
+          </h2>
+          
+          <div className="flex flex-col sm:flex-row gap-5 justify-center mt-10">
+            <Link
+              to="/student/login"
+              className="px-10 py-4 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] text-white text-base md:text-lg font-medium transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_rgba(102,126,234,0.4)] inline-block"
+            >
+              Sign Up as Student
+            </Link>
+            
+            <Link
+              to="/admin/login"
+              className="px-10 py-4 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] text-white text-base md:text-lg font-medium transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_rgba(102,126,234,0.4)] inline-block"
+            >
+              Sign Up as Reviewer
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="text-center py-16 px-6 border-t border-[rgba(255,255,255,0.1)] bg-black">
+        <p className="text-[#a1a1a6]">&copy; 2025 Review Lab. Elevating code review education.</p>
+      </footer>
     </div>
   );
 };

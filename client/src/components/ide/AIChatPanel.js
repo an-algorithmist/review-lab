@@ -295,8 +295,12 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
     return (
       <button
         onClick={onToggle}
-        className="fixed right-4 top-1/2 -translate-y-1/2 bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-l-lg shadow-lg transition-all z-40"
+        className="fixed right-4 top-1/2 -translate-y-1/2 p-3 rounded-l-lg shadow-lg transition-all z-40"
         title="Open AI Chat"
+        style={{
+          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+          color: '#f5f5f7'
+        }}
       >
         <MessageSquare className="w-5 h-5" />
       </button>
@@ -306,41 +310,63 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
   const currentChat = getCurrentChat();
 
   return (
-    <div className="fixed right-0 top-0 h-screen w-96 bg-[#1e1e1e] border-l border-gray-800 flex flex-col z-40 shadow-2xl">
+    <div className="fixed right-0 top-0 h-screen w-96 flex flex-col z-40" style={{
+      background: 'rgba(0, 0, 0, 0.95)',
+      backdropFilter: 'blur(20px)',
+      borderLeft: '1px solid rgba(255, 255, 255, 0.1)',
+      boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+    }}>
       {/* Header */}
-      <div className="h-12 bg-[#2d2d30] border-b border-gray-800 flex items-center justify-between px-4">
+      <div className="h-12 flex items-center justify-between px-4" style={{
+        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+      }}>
         <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-blue-400" />
-          <span className="text-sm font-medium text-gray-200">AI Assistant</span>
+          <MessageSquare className="w-4 h-4" style={{ color: '#f5f5f7' }} />
+          <span className="text-sm font-medium" style={{ color: '#f5f5f7' }}>AI Assistant</span>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={createNewChat}
-            className="p-1.5 hover:bg-gray-700 rounded transition-colors"
+            className="p-1.5 rounded transition-all"
             title="New Chat"
+            style={{
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: '#f5f5f7'
+            }}
           >
-            <Plus className="w-4 h-4 text-gray-400" />
+            <Plus className="w-4 h-4" />
           </button>
           <button
             onClick={onToggle}
-            className="p-1.5 hover:bg-gray-700 rounded transition-colors"
+            className="p-1.5 rounded transition-all"
             title="Close Panel"
+            style={{
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: '#f5f5f7'
+            }}
           >
-            <ChevronRight className="w-4 h-4 text-gray-400" />
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
 
       {/* Chat Tabs */}
-      <div className="flex items-center gap-1 px-2 py-2 bg-[#252526] border-b border-gray-800 overflow-x-auto">
+      <div className="flex items-center gap-1 px-2 py-2 overflow-x-auto" style={{
+        background: 'rgba(255, 255, 255, 0.05)',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+      }}>
         {chats.map(chat => (
           <div
             key={chat.id}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded cursor-pointer transition-colors ${
-              activeChat === chat.id
-                ? 'bg-[#1e1e1e] text-white'
-                : 'bg-[#2d2d30] text-gray-400 hover:bg-[#3e3e42]'
-            }`}
+            className="flex items-center gap-2 px-3 py-1.5 rounded cursor-pointer transition-all"
+            style={{
+              background: activeChat === chat.id 
+                ? 'rgba(102, 126, 234, 0.3)' 
+                : 'rgba(255, 255, 255, 0.1)',
+              color: activeChat === chat.id ? '#f5f5f7' : '#a1a1a6',
+              border: '1px solid rgba(255, 255, 255, 0.1)'
+            }}
           >
             <span
               onClick={() => setActiveChat(chat.id)}
@@ -354,7 +380,8 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
                   e.stopPropagation();
                   deleteChat(chat.id);
                 }}
-                className="p-0.5 hover:bg-red-600 rounded transition-colors"
+                className="p-0.5 rounded transition-colors"
+                style={{ background: 'rgba(239, 68, 68, 0.3)' }}
               >
                 <X className="w-3 h-3" />
               </button>
@@ -364,20 +391,32 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
       </div>
 
       {/* Toolbar */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-[#252526] border-b border-gray-800">
+      <div className="flex items-center gap-2 px-3 py-2" style={{
+        background: 'rgba(255, 255, 255, 0.05)',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+      }}>
         <button
           onClick={addFileContext}
           disabled={!currentFile}
-          className="flex items-center gap-1.5 px-2 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-1.5 px-2 py-1 text-xs rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           title="Add current file as context"
+          style={{
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            color: '#f5f5f7'
+          }}
         >
           <FileCode className="w-3.5 h-3.5" />
           Add Context
         </button>
         <button
           onClick={() => updateChat(activeChat, { messages: [] })}
-          className="flex items-center gap-1.5 px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-white rounded transition-colors"
+          className="flex items-center gap-1.5 px-2 py-1 text-xs rounded transition-all"
           title="Clear chat"
+          style={{
+            background: 'rgba(255, 255, 255, 0.1)',
+            color: '#f5f5f7',
+            border: '1px solid rgba(255, 255, 255, 0.1)'
+          }}
         >
           <Trash2 className="w-3.5 h-3.5" />
           Clear
@@ -385,12 +424,12 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4" style={{ background: '#000' }}>
         {currentChat.messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-gray-500">
-            <MessageSquare className="w-16 h-16 mb-4 text-gray-700" />
-            <p className="text-sm text-center">Start a conversation with AI</p>
-            <p className="text-xs text-center mt-2 text-gray-600">
+          <div className="flex flex-col items-center justify-center h-full">
+            <MessageSquare className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
+            <p className="text-sm text-center" style={{ color: '#f5f5f7' }}>Start a conversation with AI</p>
+            <p className="text-xs text-center mt-2" style={{ color: '#a1a1a6' }}>
               Ask about code, debugging, or get explanations
             </p>
           </div>
@@ -403,33 +442,54 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
               }`}
             >
               <div
-                className={`max-w-[85%] rounded-lg px-3 py-2 ${
-                  message.role === 'user'
-                    ? 'bg-blue-600 text-white'
+                className="max-w-[85%] rounded-lg px-3 py-2"
+                style={{
+                  background: message.role === 'user'
+                    ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
                     : message.role === 'system'
-                    ? 'bg-yellow-900/30 text-yellow-200 border border-yellow-700/50'
-                    : 'bg-[#2d2d30] text-gray-200'
-                }`}
+                    ? 'rgba(234, 179, 8, 0.2)'
+                    : 'rgba(255, 255, 255, 0.1)',
+                  backdropFilter: 'blur(10px)',
+                  border: message.role === 'system' 
+                    ? '1px solid rgba(234, 179, 8, 0.5)' 
+                    : '1px solid rgba(255, 255, 255, 0.1)',
+                  color: '#f5f5f7'
+                }}
               >
                 {editingMessageId === message.id ? (
                   <div className="space-y-2">
                     <textarea
                       value={editedContent}
                       onChange={(e) => setEditedContent(e.target.value)}
-                      className="w-full bg-[#1e1e1e] text-white text-sm p-2 rounded border border-gray-700 focus:outline-none focus:border-blue-500 resize-none"
+                      className="w-full text-sm p-2 rounded focus:outline-none resize-none"
                       rows={3}
+                      style={{
+                        background: 'rgba(0, 0, 0, 0.5)',
+                        backdropFilter: 'blur(10px)',
+                        border: '1px solid rgba(102, 126, 234, 0.5)',
+                        color: '#f5f5f7'
+                      }}
                     />
                     <div className="flex gap-2">
                       <button
                         onClick={() => saveEditedMessage(message.id)}
-                        className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded"
+                        className="flex items-center gap-1 px-2 py-1 text-xs rounded transition-all"
+                        style={{
+                          background: 'linear-gradient(135deg, #22c55e 0%, #10b981 100%)',
+                          color: '#f5f5f7'
+                        }}
                       >
                         <Check className="w-3 h-3" />
                         Save
                       </button>
                       <button
                         onClick={cancelEditing}
-                        className="flex items-center gap-1 px-2 py-1 text-xs bg-gray-600 hover:bg-gray-700 text-white rounded"
+                        className="flex items-center gap-1 px-2 py-1 text-xs rounded transition-all"
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.1)',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          color: '#f5f5f7'
+                        }}
                       >
                         <XCircle className="w-3 h-3" />
                         Cancel
@@ -443,7 +503,11 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
                         if (i % 2 === 1) {
                           // Code block
                           return (
-                            <pre key={i} className="bg-black/30 p-2 rounded my-2 overflow-x-auto">
+                            <pre key={i} className="p-2 rounded my-2 overflow-x-auto" style={{
+                              background: 'rgba(0, 0, 0, 0.5)',
+                              backdropFilter: 'blur(10px)',
+                              border: '1px solid rgba(255, 255, 255, 0.1)'
+                            }}>
                               <code className="text-xs font-mono">{part}</code>
                             </pre>
                           );
@@ -461,7 +525,8 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
               {message.role === 'user' && !editingMessageId && (
                 <button
                   onClick={() => startEditingMessage(message.id, message.content)}
-                  className="mt-1 text-xs text-gray-500 hover:text-gray-300 flex items-center gap-1"
+                  className="mt-1 text-xs flex items-center gap-1 transition-colors"
+                  style={{ color: '#a1a1a6' }}
                 >
                   <Edit2 className="w-3 h-3" />
                   Edit
@@ -474,16 +539,27 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
       </div>
 
       {/* Input */}
-      <div className="p-3 bg-[#252526] border-t border-gray-800">
+      <div className="p-3" style={{
+        background: 'rgba(255, 255, 255, 0.05)',
+        backdropFilter: 'blur(20px)',
+        borderTop: '1px solid rgba(255, 255, 255, 0.1)'
+      }}>
         {isStreaming && (
-          <div className="mb-2 flex items-center justify-between px-2 py-1 bg-blue-900/30 rounded">
+          <div className="mb-2 flex items-center justify-between px-2 py-1 rounded" style={{
+            background: 'rgba(102, 126, 234, 0.2)',
+            border: '1px solid rgba(102, 126, 234, 0.3)'
+          }}>
             <div className="flex items-center gap-2">
-              <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
-              <span className="text-xs text-blue-400">AI is responding...</span>
+              <Loader2 className="w-3 h-3 animate-spin" style={{ color: '#667eea' }} />
+              <span className="text-xs" style={{ color: '#667eea' }}>AI is responding...</span>
             </div>
             <button
               onClick={pauseStream}
-              className="flex items-center gap-1 px-2 py-0.5 text-xs bg-orange-600 hover:bg-orange-700 text-white rounded"
+              className="flex items-center gap-1 px-2 py-0.5 text-xs rounded transition-all"
+              style={{
+                background: 'rgba(249, 115, 22, 0.3)',
+                color: '#f5f5f7'
+              }}
             >
               <PauseCircle className="w-3 h-3" />
               Pause
@@ -497,15 +573,25 @@ const AIChatPanel = ({ isOpen, onToggle, projectId, currentFile }) => {
             onChange={(e) => setInput(e.target.value)}
             onKeyPress={handleKeyPress}
             placeholder="Ask AI anything... (Shift+Enter for new line)"
-            className="flex-1 bg-[#1e1e1e] text-white text-sm px-3 py-2 rounded border border-gray-700 focus:outline-none focus:border-blue-500 resize-none"
+            className="flex-1 text-sm px-3 py-2 rounded focus:outline-none resize-none"
             rows={2}
             disabled={isStreaming}
+            style={{
+              background: 'rgba(0, 0, 0, 0.5)',
+              backdropFilter: 'blur(10px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              color: '#f5f5f7'
+            }}
           />
           <button
             onClick={() => sendMessage()}
             disabled={!input.trim() || isStreaming}
-            className="px-3 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-3 rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             title="Send message"
+            style={{
+              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+              color: '#f5f5f7'
+            }}
           >
             <Send className="w-4 h-4" />
           </button>

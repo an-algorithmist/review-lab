@@ -27,29 +27,42 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 flex items-center justify-center px-4 py-12">
-      <div className="max-w-md w-full">
+    <div className="min-h-screen bg-black flex items-center justify-center px-4 py-12 relative overflow-hidden">
+      {/* Background gradient orbs */}
+      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#667eea] opacity-20 rounded-full blur-3xl animate-pulse" />
+      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[#764ba2] opacity-20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+      
+      <div className="max-w-md w-full relative z-10">
         {/* Back Button */}
         <RouterLink
           to="/login"
-          className="inline-flex items-center text-gray-600 hover:text-gray-900 mb-8 transition-colors"
+          className="inline-flex items-center text-[#a1a1a6] hover:text-[#f5f5f7] mb-8 transition-colors"
         >
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back to user selection
         </RouterLink>
 
-        {/* Login Card */}
-        <div className="bg-white rounded-3xl shadow-2xl p-8 md:p-10 border border-gray-100">
+        {/* Login Card - Premium Glassmorphism */}
+        <div 
+          className="rounded-3xl p-8 md:p-10"
+          style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+          }}
+        >
           {/* Header */}
           <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <User className="w-8 h-8 text-white" strokeWidth={2} />
+            <div className="w-16 h-16 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <User className="w-8 h-8 text-white" strokeWidth={1.5} />
             </div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">
-              Student Login
+            <h1 className="text-3xl font-semibold text-[#f5f5f7] mb-2" style={{ letterSpacing: '-0.02em' }}>
+              Student Portal
             </h1>
-            <p className="text-gray-600">
-              Enter your credentials to access your dashboard
+            <p className="text-[#a1a1a6]">
+              Submit and manage your projects with Review Lab
             </p>
           </div>
 
@@ -66,12 +79,12 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
               <Form className="space-y-6">
                 {/* Roll Number Field */}
                 <div className="space-y-2">
-                  <label htmlFor="rollNo" className="block text-sm font-semibold text-gray-700">
+                  <label htmlFor="rollNo" className="block text-sm font-semibold text-[#f5f5f7]">
                     Roll Number
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <User className="w-5 h-5 text-gray-400" />
+                      <User className="w-5 h-5 text-[#a1a1a6]" />
                     </div>
                     <Field
                       id="rollNo"
@@ -79,18 +92,22 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                       type="text"
                       autoComplete="rollNo"
                       autoFocus
-                      className={`w-full pl-12 pr-4 py-3 rounded-xl border-2 transition-all duration-200 focus:outline-none ${
+                      className={`w-full pl-12 pr-4 py-3 rounded-xl border transition-all duration-300 focus:outline-none bg-[rgba(255,255,255,0.05)] text-[#f5f5f7] placeholder-[#a1a1a6] ${
                         touched.rollNo && errors.rollNo
-                          ? 'border-red-300 focus:border-red-500 bg-red-50'
+                          ? 'border-red-500 focus:border-red-400'
                           : values.rollNo
-                          ? 'border-green-300 focus:border-green-500 bg-green-50'
-                          : 'border-gray-200 focus:border-blue-500 hover:border-gray-300'
+                          ? 'border-[#667eea] focus:border-[#764ba2]'
+                          : 'border-[rgba(255,255,255,0.1)] focus:border-[#667eea] hover:border-[rgba(255,255,255,0.2)]'
                       }`}
+                      style={{
+                        backdropFilter: 'blur(10px)',
+                        WebkitBackdropFilter: 'blur(10px)'
+                      }}
                       placeholder="Enter your roll number"
                     />
                   </div>
                   {touched.rollNo && errors.rollNo && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm mt-1 animate-in slide-in-from-top-1">
+                    <div className="flex items-center gap-2 text-red-400 text-sm mt-1 animate-in slide-in-from-top-1">
                       <AlertCircle className="w-4 h-4" />
                       <span>{errors.rollNo}</span>
                     </div>
@@ -99,31 +116,35 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
 
                 {/* Password Field */}
                 <div className="space-y-2">
-                  <label htmlFor="password" className="block text-sm font-semibold text-gray-700">
+                  <label htmlFor="password" className="block text-sm font-semibold text-[#f5f5f7]">
                     Password
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Lock className="w-5 h-5 text-gray-400" />
+                      <Lock className="w-5 h-5 text-[#a1a1a6]" />
                     </div>
                     <Field
                       id="password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
-                      className={`w-full pl-12 pr-12 py-3 rounded-xl border-2 transition-all duration-200 focus:outline-none ${
+                      className={`w-full pl-12 pr-12 py-3 rounded-xl border transition-all duration-300 focus:outline-none bg-[rgba(255,255,255,0.05)] text-[#f5f5f7] placeholder-[#a1a1a6] ${
                         touched.password && errors.password
-                          ? 'border-red-300 focus:border-red-500 bg-red-50'
+                          ? 'border-red-500 focus:border-red-400'
                           : values.password
-                          ? 'border-green-300 focus:border-green-500 bg-green-50'
-                          : 'border-gray-200 focus:border-blue-500 hover:border-gray-300'
+                          ? 'border-[#667eea] focus:border-[#764ba2]'
+                          : 'border-[rgba(255,255,255,0.1)] focus:border-[#667eea] hover:border-[rgba(255,255,255,0.2)]'
                       }`}
+                      style={{
+                        backdropFilter: 'blur(10px)',
+                        WebkitBackdropFilter: 'blur(10px)'
+                      }}
                       placeholder="Enter your password"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute inset-y-0 right-0 pr-4 flex items-center text-gray-400 hover:text-gray-600 transition-colors"
+                      className="absolute inset-y-0 right-0 pr-4 flex items-center text-[#a1a1a6] hover:text-[#f5f5f7] transition-colors"
                     >
                       {showPassword ? (
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -138,7 +159,7 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                     </button>
                   </div>
                   {touched.password && errors.password && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm mt-1 animate-in slide-in-from-top-1">
+                    <div className="flex items-center gap-2 text-red-400 text-sm mt-1 animate-in slide-in-from-top-1">
                       <AlertCircle className="w-4 h-4" />
                       <span>{errors.password}</span>
                     </div>
@@ -149,7 +170,7 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold shadow-lg hover:shadow-xl transform hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                  className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] text-white font-medium shadow-lg hover:shadow-[0_20px_40px_rgba(102,126,234,0.4)] transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                 >
                   {isSubmitting ? (
                     <span className="flex items-center justify-center gap-2">

@@ -21,19 +21,41 @@ const Alert = ({ alerts }) => {
   }, [alerts, visible]);
 
   const getAlertStyles = (type) => {
-    const baseStyles = "relative flex items-start gap-3 p-4 rounded-2xl shadow-2xl border-2 backdrop-blur-sm transition-all duration-300";
+    const baseStyles = "relative flex items-start gap-3 p-4 rounded-2xl shadow-2xl transition-all duration-300";
     
     switch (type) {
       case 'success':
-        return `${baseStyles} bg-green-50 border-green-200 text-green-900`;
+        return `${baseStyles}`;
       case 'error':
-        return `${baseStyles} bg-red-50 border-red-200 text-red-900`;
+        return `${baseStyles}`;
       case 'warning':
-        return `${baseStyles} bg-yellow-50 border-yellow-200 text-yellow-900`;
+        return `${baseStyles}`;
       case 'info':
-        return `${baseStyles} bg-blue-50 border-blue-200 text-blue-900`;
+        return `${baseStyles}`;
       default:
-        return `${baseStyles} bg-gray-50 border-gray-200 text-gray-900`;
+        return `${baseStyles}`;
+    }
+  };
+
+  const getAlertInlineStyles = (type) => {
+    const baseStyles = {
+      background: 'rgba(255, 255, 255, 0.05)',
+      backdropFilter: 'blur(20px)',
+      WebkitBackdropFilter: 'blur(20px)',
+      boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+    };
+
+    switch (type) {
+      case 'success':
+        return { ...baseStyles, border: '1px solid rgba(34, 197, 94, 0.3)' };
+      case 'error':
+        return { ...baseStyles, border: '1px solid rgba(239, 68, 68, 0.3)' };
+      case 'warning':
+        return { ...baseStyles, border: '1px solid rgba(234, 179, 8, 0.3)' };
+      case 'info':
+        return { ...baseStyles, border: '1px solid rgba(102, 126, 234, 0.3)' };
+      default:
+        return { ...baseStyles, border: '1px solid rgba(255, 255, 255, 0.1)' };
     }
   };
 
@@ -42,15 +64,15 @@ const Alert = ({ alerts }) => {
     
     switch (type) {
       case 'success':
-        return <CheckCircle className={`${iconClasses} text-green-600`} />;
+        return <CheckCircle className={`${iconClasses} text-green-400`} />;
       case 'error':
-        return <AlertCircle className={`${iconClasses} text-red-600`} />;
+        return <AlertCircle className={`${iconClasses} text-red-400`} />;
       case 'warning':
-        return <AlertTriangle className={`${iconClasses} text-yellow-600`} />;
+        return <AlertTriangle className={`${iconClasses} text-yellow-400`} />;
       case 'info':
-        return <Info className={`${iconClasses} text-blue-600`} />;
+        return <Info className={`${iconClasses} text-[#667eea]`} />;
       default:
-        return <Info className={`${iconClasses} text-gray-600`} />;
+        return <Info className={`${iconClasses} text-[#a1a1a6]`} />;
     }
   };
 
@@ -86,6 +108,7 @@ const Alert = ({ alerts }) => {
             className={`${getAlertStyles(alert.alertType)} pointer-events-auto animate-in slide-in-from-right-full fade-in duration-300 ${
               !visible[alert.id] ? 'animate-out slide-out-to-right-full fade-out' : ''
             }`}
+            style={getAlertInlineStyles(alert.alertType)}
             role="alert"
           >
             {/* Icon */}
@@ -94,9 +117,9 @@ const Alert = ({ alerts }) => {
             {/* Content */}
             <div className="flex-1 min-w-0">
               {alert.alertType === 'error' && (
-                <h3 className="font-bold text-sm mb-1">{getTitle(alert.alertType)}</h3>
+                <h3 className="font-bold text-sm mb-1 text-red-400" style={{ letterSpacing: '-0.02em' }}>{getTitle(alert.alertType)}</h3>
               )}
-              <p className="text-sm leading-relaxed break-words">
+              <p className="text-sm leading-relaxed break-words text-[#f5f5f7]" style={{ letterSpacing: '-0.02em' }}>
                 {alert.msg}
               </p>
             </div>
@@ -104,7 +127,7 @@ const Alert = ({ alerts }) => {
             {/* Close Button */}
             <button
               onClick={() => handleDismiss(alert.id)}
-              className="flex-shrink-0 p-1 rounded-lg hover:bg-black/5 transition-colors"
+              className="flex-shrink-0 p-1 rounded-lg hover:bg-[rgba(255,255,255,0.1)] transition-colors text-[#a1a1a6]"
               aria-label="Dismiss"
             >
               <X className="w-4 h-4" />

@@ -210,35 +210,50 @@ const ChatPanel = ({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-full bg-gray-50">
+      <div className="flex items-center justify-center h-full bg-black">
         <div className="text-center">
-          <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto mb-2" />
-          <p className="text-gray-600 text-sm">Loading chat...</p>
+          <Loader2 className="w-8 h-8 text-[#667eea] animate-spin mx-auto mb-2" />
+          <p className="text-[#f5f5f7] text-sm" style={{ letterSpacing: '-0.02em' }}>Loading chat...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-full bg-white rounded-lg shadow-lg overflow-hidden">
+    <div 
+      className="flex flex-col h-full rounded-lg overflow-hidden"
+      style={{
+        background: 'rgba(255, 255, 255, 0.05)',
+        backdropFilter: 'blur(20px)',
+        WebkitBackdropFilter: 'blur(20px)',
+        border: '1px solid rgba(255, 255, 255, 0.1)',
+        boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+      }}
+    >
       {/* Header */}
-      <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-6 py-4 flex items-center gap-3">
-        <MessageCircle className="w-6 h-6" />
+      <div 
+        className="px-6 py-4 flex items-center gap-3"
+        style={{
+          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+        }}
+      >
+        <MessageCircle className="w-6 h-6 text-white" />
         <div>
-          <h3 className="font-semibold text-lg">Project Chat</h3>
-          <p className="text-xs text-blue-100">
+          <h3 className="font-semibold text-lg text-white" style={{ letterSpacing: '-0.02em' }}>Project Chat</h3>
+          <p className="text-xs text-white opacity-80">
             {chat?.student?.username && `Discussing with ${currentUser.role === 'admin' ? chat.student.username : 'Admin'}`}
           </p>
         </div>
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-gray-50">
+      <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-black">
         {chat?.messages && chat.messages.length === 0 ? (
-          <div className="text-center text-gray-500 py-12">
-            <MessageCircle className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-            <p className="text-lg font-medium mb-2">No messages yet</p>
-            <p className="text-sm">Start the conversation by sending a message</p>
+          <div className="text-center py-12">
+            <MessageCircle className="w-16 h-16 mx-auto mb-4 text-[#667eea] opacity-30" />
+            <p className="text-lg font-medium mb-2 text-[#f5f5f7]" style={{ letterSpacing: '-0.02em' }}>No messages yet</p>
+            <p className="text-sm text-[#a1a1a6]">Start the conversation by sending a message</p>
           </div>
         ) : (
           chat?.messages.map((msg, index) => {
@@ -251,7 +266,7 @@ const ChatPanel = ({
                 className={`flex ${isMine ? 'justify-end' : 'justify-start'} items-end gap-2`}
               >
                 {!isMine && showAvatar && (
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 flex items-center justify-center text-white font-semibold text-sm flex-shrink-0">
+                  <div className="w-8 h-8 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0" style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
                     {msg.sender?.username?.[0]?.toUpperCase() || 'U'}
                   </div>
                 )}
@@ -259,7 +274,7 @@ const ChatPanel = ({
 
                 <div className={`max-w-[70%] ${isMine ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
                   {!isMine && showAvatar && (
-                    <span className="text-xs font-medium text-gray-600 px-2">
+                    <span className="text-xs font-medium text-[#a1a1a6] px-2">
                       {msg.sender?.username || 'Unknown'}
                     </span>
                   )}
@@ -267,9 +282,19 @@ const ChatPanel = ({
                   <div
                     className={`rounded-2xl px-4 py-2 ${
                       isMine
-                        ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white'
-                        : 'bg-white text-gray-800 shadow-md'
+                        ? 'text-white'
+                        : 'text-[#f5f5f7]'
                     }`}
+                    style={
+                      isMine
+                        ? { background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }
+                        : {
+                            background: 'rgba(255, 255, 255, 0.1)',
+                            backdropFilter: 'blur(10px)',
+                            WebkitBackdropFilter: 'blur(10px)',
+                            border: '1px solid rgba(255, 255, 255, 0.1)'
+                          }
+                    }
                   >
                     {msg.content && (
                       <p className="text-sm break-words whitespace-pre-wrap">{msg.content}</p>
@@ -286,15 +311,16 @@ const ChatPanel = ({
                             className={`flex items-center gap-2 p-2 rounded-lg transition-colors ${
                               isMine
                                 ? 'bg-white/20 hover:bg-white/30'
-                                : 'bg-gray-100 hover:bg-gray-200'
+                                : 'hover:bg-white/10'
                             }`}
+                            style={!isMine ? { background: 'rgba(255, 255, 255, 0.05)' } : {}}
                           >
                             {getFileIcon(att.mimetype)}
                             <div className="flex-1 min-w-0">
-                              <p className={`text-xs font-medium truncate ${isMine ? 'text-white' : 'text-gray-800'}`}>
+                              <p className={`text-xs font-medium truncate ${isMine ? 'text-white' : 'text-[#f5f5f7]'}`}>
                                 {att.originalName}
                               </p>
-                              <p className={`text-xs ${isMine ? 'text-blue-100' : 'text-gray-500'}`}>
+                              <p className={`text-xs ${isMine ? 'text-white opacity-80' : 'text-[#a1a1a6]'}`}>
                                 {formatFileSize(att.size)}
                               </p>
                             </div>
@@ -306,15 +332,15 @@ const ChatPanel = ({
                   </div>
 
                   <div className={`flex items-center gap-1 px-2 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
-                    <span className="text-xs text-gray-500">
+                    <span className="text-xs text-[#a1a1a6]">
                       {moment(msg.createdAt).format('HH:mm')}
                     </span>
                     {isMine && (
                       <span>
                         {msg.isRead ? (
-                          <CheckCheck className="w-3 h-3 text-blue-600" />
+                          <CheckCheck className="w-3 h-3 text-[#667eea]" />
                         ) : (
-                          <Check className="w-3 h-3 text-gray-400" />
+                          <Check className="w-3 h-3 text-[#a1a1a6]" />
                         )}
                       </span>
                     )}
@@ -322,7 +348,7 @@ const ChatPanel = ({
                 </div>
 
                 {isMine && showAvatar && (
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-r from-green-500 to-teal-500 flex items-center justify-center text-white font-semibold text-sm flex-shrink-0">
+                  <div className="w-8 h-8 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0" style={{ background: 'linear-gradient(135deg, #22c55e 0%, #10b981 100%)' }}>
                     {currentUser.username?.[0]?.toUpperCase() || 'Y'}
                   </div>
                 )}
@@ -334,11 +360,11 @@ const ChatPanel = ({
 
         {/* Typing Indicator */}
         {typingUsers.length > 0 && (
-          <div className="flex items-center gap-2 text-gray-500 text-sm px-2">
+          <div className="flex items-center gap-2 text-[#a1a1a6] text-sm px-2">
             <div className="flex gap-1">
-              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+              <span className="w-2 h-2 bg-[#667eea] rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+              <span className="w-2 h-2 bg-[#667eea] rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+              <span className="w-2 h-2 bg-[#667eea] rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
             </div>
             <span>{typingUsers[0].username} is typing...</span>
           </div>
@@ -349,20 +375,32 @@ const ChatPanel = ({
 
       {/* Attachment Preview */}
       {attachments.length > 0 && (
-        <div className="px-6 py-3 bg-gray-100 border-t border-gray-200">
+        <div 
+          className="px-6 py-3"
+          style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            borderTop: '1px solid rgba(255, 255, 255, 0.1)'
+          }}
+        >
           <div className="flex flex-wrap gap-2">
             {attachments.map((file, index) => (
               <div
                 key={index}
-                className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 shadow-sm"
+                className="flex items-center gap-2 rounded-lg px-3 py-2"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)'
+                }}
               >
                 {getFileIcon(file.type)}
-                <span className="text-sm text-gray-700 max-w-[150px] truncate">
+                <span className="text-sm text-[#f5f5f7] max-w-[150px] truncate">
                   {file.name}
                 </span>
                 <button
                   onClick={() => removeAttachment(index)}
-                  className="text-red-500 hover:text-red-700 transition-colors"
+                  className="text-red-400 hover:text-red-500 transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -373,7 +411,14 @@ const ChatPanel = ({
       )}
 
       {/* Input Area */}
-      <div className="border-t border-gray-200 p-4 bg-white">
+      <div 
+        className="p-4"
+        style={{
+          borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+          background: 'rgba(0, 0, 0, 0.4)',
+          backdropFilter: 'blur(20px)'
+        }}
+      >
         <form onSubmit={handleSendMessage} className="flex items-end gap-2">
           <input
             ref={fileInputRef}
@@ -388,7 +433,13 @@ const ChatPanel = ({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={sending || attachments.length >= 5}
-            className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="p-3 rounded-full transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{
+              background: 'rgba(255, 255, 255, 0.15)',
+              backdropFilter: 'blur(10px)',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              color: '#f5f5f7'
+            }}
             title="Attach file"
           >
             <Paperclip className="w-5 h-5" />
@@ -410,15 +461,29 @@ const ChatPanel = ({
               placeholder="Type a message... (Shift+Enter for new line)"
               disabled={sending}
               rows={1}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none disabled:bg-gray-100 disabled:cursor-not-allowed"
-              style={{ minHeight: '40px', maxHeight: '120px' }}
+              className="w-full px-4 py-3 rounded-2xl focus:outline-none resize-none disabled:opacity-50 disabled:cursor-not-allowed placeholder-gray-400"
+              style={{
+                minHeight: '48px',
+                maxHeight: '120px',
+                background: '#1a1a1a',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                border: '1px solid rgba(255, 255, 255, 0.3)',
+                color: '#f5f5f7',
+                fontSize: '15px',
+                fontWeight: '400'
+              }}
             />
           </div>
 
           <button
             type="submit"
             disabled={sending || (!message.trim() && attachments.length === 0)}
-            className="p-2 rounded-lg bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none"
+            className="p-3 rounded-full hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none"
+            style={{
+              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+              color: '#fff'
+            }}
           >
             {sending ? (
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -427,7 +492,7 @@ const ChatPanel = ({
             )}
           </button>
         </form>
-        <p className="text-xs text-gray-500 mt-2">
+        <p className="text-xs mt-2" style={{ color: '#a1a1a6' }}>
           Max 5 files, 10MB each. Supported: Images, PDFs, Office docs, ZIP
         </p>
       </div>

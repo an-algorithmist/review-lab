@@ -1,21 +1,21 @@
-# APEX - Project Management System
+# Review Lab - Code Review Reimagined
 
 ![License](https://img.shields.io/badge/license-ISC-blue.svg)
 ![Node](https://img.shields.io/badge/node-%3E%3D14.0.0-brightgreen)
 ![MongoDB](https://img.shields.io/badge/MongoDB-4.4%2B-green)
 ![Docker](https://img.shields.io/badge/Docker-required-blue)
 
-A comprehensive Student Project Management System with an interactive terminal interface built with MERN stack (MongoDB, Express.js, React, Node.js).
+A powerful platform where students submit projects and reviewers provide real-time feedback through an integrated IDE, live chat, and AI assistance. Built with MERN stack (MongoDB, Express.js, React, Node.js).
 
 ## 🚀 Features
 
-- **Student Portal**: Submit projects with LaTeX documentation and source code
-- **Admin Dashboard**: Review and manage submitted projects
-- **Interactive Terminal**: Docker-based web terminal for project testing
-- **Real-time Communication**: WebSocket support via Socket.IO
-- **Authentication**: JWT-based secure authentication
-- **Role-Based Access**: Separate interfaces for students and administrators
-- **File Management**: Upload, download, and manage project files
+- **Smart Submissions**: Students can easily submit projects with descriptions, zip files, and LaTeX documentation
+- **Real-Time Chat**: Instant communication between students and reviewers with Socket.io powered messaging
+- **Integrated IDE**: Edit code directly in the browser with full-featured IDE and syntax highlighting
+- **Containerized Terminal**: Execute commands safely in Docker containers for secure code testing
+- **AI Assistant**: OpenAI integration for code suggestions, debugging, and best practices
+- **Dual Access**: Separate portals for students and reviewers with tailored workflows
+- **Modern UI**: Apple-inspired design with glassmorphism and smooth animations
 
 ## 📋 Prerequisites
 

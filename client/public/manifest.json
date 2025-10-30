@@ -1,6 +1,6 @@
 {
-    "short_name": "PMS",
-    "name": "Project Management System",
+    "short_name": "Review Lab",
+    "name": "Review Lab - Code Review Reimagined",
     "icons": [
       {
         "src": "favicon.ico",
@@ -20,6 +20,6 @@
     ],
     "start_url": ".",
     "display": "standalone",
-    "theme_color": "#000000",
-    "background_color": "#ffffff"
+    "theme_color": "#667eea",
+    "background_color": "#000000"
   }

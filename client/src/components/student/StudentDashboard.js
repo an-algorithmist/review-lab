@@ -42,38 +42,57 @@ const StudentDashboard = ({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 flex items-center justify-center">
+      <div className="min-h-screen bg-black flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-12 h-12 text-blue-600 animate-spin" />
-          <p className="text-gray-600 font-medium">Loading projects...</p>
+          <Loader2 className="w-12 h-12 text-[#667eea] animate-spin" />
+          <p className="text-[#f5f5f7] font-medium" style={{ letterSpacing: '-0.02em' }}>Loading projects...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 py-8 px-4">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-screen bg-black py-8 px-4" style={{ position: 'relative' }}>
+      {/* Gradient Orbs */}
+      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#764ba2] to-[#667eea] rounded-full blur-[120px] opacity-20"></div>
+      
+      <div className="max-w-7xl mx-auto" style={{ position: 'relative', zIndex: 1 }}>
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-4xl font-bold text-gray-900 mb-2">My Projects</h1>
-            <p className="text-gray-600">Manage and track your project submissions</p>
+            <h1 className="text-4xl font-bold mb-2 bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent" style={{ letterSpacing: '-0.02em' }}>
+              My Projects
+            </h1>
+            <p className="text-[#a1a1a6]" style={{ letterSpacing: '-0.02em' }}>Submit and manage your projects on Review Lab</p>
           </div>
           <RouterLink
             to="/student/projects/add"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold hover:shadow-xl transform hover:scale-105 transition-all duration-300"
+            style={{
+              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+              color: '#f5f5f7'
+            }}
           >
             <Plus className="w-5 h-5" />
-            Add New Project
+            Submit New Project
           </RouterLink>
         </div>
 
-        {/* Filter Section */}
-        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8 border border-gray-100">
+        {/* Filter Section - Glassmorphism */}
+        <div 
+          className="rounded-2xl p-6 mb-8"
+          style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+          }}
+        >
           <div className="grid md:grid-cols-2 gap-4 items-center">
             <div className="space-y-2">
-              <label htmlFor="status-filter" className="flex items-center gap-2 text-sm font-semibold text-gray-700">
+              <label htmlFor="status-filter" className="flex items-center gap-2 text-sm font-semibold text-[#f5f5f7]">
                 <Filter className="w-4 h-4" />
                 Filter by Status
               </label>
@@ -81,34 +100,53 @@ const StudentDashboard = ({
                 id="status-filter"
                 value={statusFilter}
                 onChange={handleStatusChange}
-                className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:border-blue-500 focus:outline-none transition-colors bg-white"
+                className="w-full px-4 py-2.5 rounded-xl focus:outline-none transition-colors text-[#f5f5f7]"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)'
+                }}
               >
-                <option value="">All Projects</option>
-                <option value="submitted">Submitted</option>
-                <option value="reviewed">Reviewed</option>
-                <option value="pending">Pending</option>
+                <option value="" style={{ background: '#000' }}>All Projects</option>
+                <option value="submitted" style={{ background: '#000' }}>Submitted</option>
+                <option value="reviewed" style={{ background: '#000' }}>Reviewed</option>
+                <option value="pending" style={{ background: '#000' }}>Pending</option>
               </select>
             </div>
             <div className="flex items-center justify-end">
-              <p className="text-sm text-gray-600">
-                Showing <span className="font-semibold text-gray-900">{projects.length}</span> of{' '}
-                <span className="font-semibold text-gray-900">{pagination?.total || 0}</span> projects
+              <p className="text-sm text-[#a1a1a6]">
+                Showing <span className="font-semibold text-[#f5f5f7]">{projects.length}</span> of{' '}
+                <span className="font-semibold text-[#f5f5f7]">{pagination?.total || 0}</span> projects
               </p>
             </div>
           </div>
         </div>
 
-        {/* Projects Grid */}
+        {/* Projects Grid - Glassmorphism */}
         {projects.length === 0 ? (
-          <div className="bg-white rounded-3xl shadow-lg p-12 text-center border border-gray-100">
-            <div className="w-20 h-20 bg-gradient-to-br from-blue-100 to-purple-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-              <Plus className="w-10 h-10 text-blue-600" />
+          <div 
+            className="rounded-3xl p-12 text-center"
+            style={{
+              background: 'rgba(255, 255, 255, 0.05)',
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+            }}
+          >
+            <div className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6" style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
+              <Plus className="w-10 h-10 text-white" />
             </div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">No projects found</h2>
-            <p className="text-gray-600 mb-6">Start by adding your first project</p>
+            <h2 className="text-2xl font-bold text-[#f5f5f7] mb-2" style={{ letterSpacing: '-0.02em' }}>No projects found</h2>
+            <p className="text-[#a1a1a6] mb-6">Start by adding your first project</p>
             <RouterLink
               to="/student/projects/add"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold hover:shadow-xl transform hover:scale-105 transition-all duration-300"
+              style={{
+                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                color: '#f5f5f7'
+              }}
             >
               <Plus className="w-5 h-5" />
               Add Project
@@ -119,8 +157,15 @@ const StudentDashboard = ({
             {projects.map((project, index) => (
               <div
                 key={project._id}
-                className="group bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-300 overflow-hidden border border-gray-100 transform hover:-translate-y-2"
-                style={{ animationDelay: `${index * 50}ms` }}
+                className="group rounded-2xl hover:shadow-2xl transition-all duration-300 overflow-hidden transform hover:-translate-y-2"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  backdropFilter: 'blur(20px)',
+                  WebkitBackdropFilter: 'blur(20px)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)',
+                  animationDelay: `${index * 50}ms`
+                }}
               >
                 {/* Status Badge */}
                 <div className="p-6 pb-4">
@@ -131,26 +176,31 @@ const StudentDashboard = ({
 
                 {/* Content */}
                 <div className="px-6 pb-6 space-y-4">
-                  <h3 className="text-xl font-bold text-gray-900 group-hover:text-blue-600 transition-colors line-clamp-2">
+                  <h3 className="text-xl font-bold text-[#f5f5f7] group-hover:text-[#667eea] transition-colors line-clamp-2" style={{ letterSpacing: '-0.02em' }}>
                     {project.name}
                   </h3>
                   
-                  <p className="text-gray-600 text-sm line-clamp-2">
+                  <p className="text-[#a1a1a6] text-sm line-clamp-2">
                     {project.description}
                   </p>
 
-                  <div className="flex items-center gap-2 text-sm text-gray-500">
+                  <div className="flex items-center gap-2 text-sm text-[#a1a1a6]">
                     <Calendar className="w-4 h-4" />
                     <span>Submitted: {moment(project.createdAt).format('MMM D, YYYY')}</span>
                   </div>
 
-                  <div className="border-t border-gray-100 pt-4">
-                    <p className="text-sm font-semibold text-gray-700 mb-2">Tech Stack:</p>
+                  <div className="pt-4" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                    <p className="text-sm font-semibold text-[#f5f5f7] mb-2">Tech Stack:</p>
                     <div className="flex flex-wrap gap-2">
                       {project.stack.map((tech, index) => (
                         <span
                           key={index}
-                          className="px-3 py-1 bg-gradient-to-r from-blue-50 to-purple-50 text-blue-700 rounded-lg text-xs font-medium border border-blue-100"
+                          className="px-3 py-1 rounded-lg text-xs font-medium"
+                          style={{
+                            background: 'rgba(102, 126, 234, 0.2)',
+                            color: '#667eea',
+                            border: '1px solid rgba(102, 126, 234, 0.3)'
+                          }}
                         >
                           {tech}
                         </span>
@@ -159,9 +209,9 @@ const StudentDashboard = ({
                   </div>
 
                   {project.reviewComments && (
-                    <div className="border-t border-gray-100 pt-4">
-                      <p className="text-sm font-semibold text-gray-700 mb-2">Review Comments:</p>
-                      <p className="text-sm text-gray-600 line-clamp-3">
+                    <div className="pt-4" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                      <p className="text-sm font-semibold text-[#f5f5f7] mb-2">Review Comments:</p>
+                      <p className="text-sm text-[#a1a1a6] line-clamp-3">
                         {project.reviewComments}
                       </p>
                     </div>
@@ -172,7 +222,11 @@ const StudentDashboard = ({
                 <div className="px-6 pb-6">
                   <RouterLink
                     to={`/student/projects/${project._id}`}
-                    className="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold hover:shadow-lg transform hover:scale-105 transition-all duration-300"
+                    className="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-full font-semibold hover:shadow-lg transform hover:scale-105 transition-all duration-300"
+                    style={{
+                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                      color: '#f5f5f7'
+                    }}
                   >
                     <Eye className="w-4 h-4" />
                     View Details
@@ -183,26 +237,40 @@ const StudentDashboard = ({
           </div>
         )}
 
-        {/* Pagination */}
+        {/* Pagination - Glassmorphism */}
         {pagination && pagination.pages > 1 && (
           <div className="flex items-center justify-center gap-4 mt-8">
             <button
               disabled={page === 1}
               onClick={() => handleChangePage(page - 1)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-gray-300 text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              className="flex items-center gap-2 px-6 py-3 rounded-full font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              style={{
+                background: page === 1 ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.1)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                color: '#f5f5f7'
+              }}
             >
               <ChevronLeft className="w-4 h-4" />
               Previous
             </button>
             
-            <span className="px-4 py-2 text-gray-700 font-medium">
-              Page <span className="font-bold">{page}</span> of <span className="font-bold">{pagination.pages}</span>
+            <span className="px-4 py-2 text-[#f5f5f7] font-medium" style={{ letterSpacing: '-0.02em' }}>
+              Page <span className="font-bold bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
             </span>
             
             <button
               disabled={page === pagination.pages}
               onClick={() => handleChangePage(page + 1)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-gray-300 text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              className="flex items-center gap-2 px-6 py-3 rounded-full font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              style={{
+                background: page === pagination.pages ? 'rgba(255, 255, 255, 0.05)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                color: '#f5f5f7'
+              }}
             >
               Next
               <ChevronRight className="w-4 h-4" />

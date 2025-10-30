@@ -4,7 +4,7 @@ import { useParams, useHistory } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import { Formik, Form, Field } from 'formik';
 import * as Yup from 'yup';
-import { Edit, X, ArrowLeft, Loader2, AlertCircle, Save } from 'lucide-react';
+import { X, ArrowLeft, Loader2, AlertCircle, Save } from 'lucide-react';
 import { getProject, updateProject } from '../../redux/actions/projectActions';
 
 // Technology stacks
@@ -41,22 +41,35 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
 
   if (loading || !project) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center" style={{ background: '#000000' }}>
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-12 h-12 text-blue-600 animate-spin" />
-          <p className="text-gray-600 font-medium">Loading project...</p>
+          <Loader2 className="w-12 h-12 animate-spin" style={{ color: '#667eea' }} />
+          <p className="font-medium" style={{ color: '#f5f5f7' }}>Loading project...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen py-8 px-4" style={{ background: '#000000' }}>
+      {/* Background Orbs */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 rounded-full opacity-20" 
+             style={{ background: 'radial-gradient(circle, #667eea 0%, transparent 70%)' }} />
+        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 rounded-full opacity-20" 
+             style={{ background: 'radial-gradient(circle, #764ba2 0%, transparent 70%)' }} />
+      </div>
+
+      <div className="max-w-4xl mx-auto relative z-10">
         {/* Back Button */}
         <button
           onClick={() => history.goBack()}
-          className="inline-flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition-colors"
+          className="inline-flex items-center gap-2 mb-6 transition-all px-4 py-2 rounded-full"
+          style={{
+            background: 'rgba(255, 255, 255, 0.1)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            color: '#f5f5f7'
+          }}
         >
           <ArrowLeft className="w-4 h-4" />
           Back
@@ -64,17 +77,24 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
 
         {/* Header */}
         <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center">
-              <Edit className="w-6 h-6 text-white" />
-            </div>
-            <h1 className="text-4xl font-bold text-gray-900">Edit Project</h1>
-          </div>
-          <p className="text-gray-600">Update your project details</p>
+          <h1 className="text-4xl font-bold mb-2" style={{ 
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+            letterSpacing: '-0.02em'
+          }}>
+            Edit Project
+          </h1>
+          <p style={{ color: '#a1a1a6' }}>Update your project details</p>
         </div>
 
         {/* Form */}
-        <div className="bg-white rounded-3xl shadow-2xl p-8 border border-gray-100">
+        <div className="rounded-3xl p-8" style={{
+          background: 'rgba(255, 255, 255, 0.05)',
+          backdropFilter: 'blur(20px)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+        }}>
           <Formik
             initialValues={{
               name: project.name || '',
@@ -91,24 +111,28 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
               <Form className="space-y-6">
                 {/* Project Name */}
                 <div className="space-y-2">
-                  <label htmlFor="name" className="block text-sm font-semibold text-gray-700">
+                  <label htmlFor="name" className="block text-sm font-semibold" style={{ color: '#f5f5f7' }}>
                     Project Name *
                   </label>
                   <Field
                     id="name"
                     name="name"
                     type="text"
-                    className={`w-full px-4 py-3 rounded-xl border-2 transition-all duration-200 focus:outline-none ${
-                      touched.name && errors.name
-                        ? 'border-red-300 focus:border-red-500 bg-red-50'
-                        : values.name
-                        ? 'border-green-300 focus:border-green-500 bg-green-50'
-                        : 'border-gray-200 focus:border-blue-500 hover:border-gray-300'
-                    }`}
+                    className="w-full px-4 py-3 rounded-xl transition-all duration-200 focus:outline-none"
                     placeholder="Enter project name"
+                    style={{
+                      background: touched.name && errors.name
+                        ? 'rgba(239, 68, 68, 0.3)'
+                        : values.name
+                        ? 'rgba(34, 197, 94, 0.3)'
+                        : 'rgba(255, 255, 255, 0.1)',
+                      backdropFilter: 'blur(10px)',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      color: '#f5f5f7'
+                    }}
                   />
                   {touched.name && errors.name && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm animate-in slide-in-from-top-1">
+                    <div className="flex items-center gap-2 text-sm animate-in slide-in-from-top-1" style={{ color: '#ef4444' }}>
                       <AlertCircle className="w-4 h-4" />
                       <span>{errors.name}</span>
                     </div>
@@ -117,7 +141,7 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
 
                 {/* Project Description */}
                 <div className="space-y-2">
-                  <label htmlFor="description" className="block text-sm font-semibold text-gray-700">
+                  <label htmlFor="description" className="block text-sm font-semibold" style={{ color: '#f5f5f7' }}>
                     Project Description *
                   </label>
                   <Field
@@ -125,17 +149,21 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
                     id="description"
                     name="description"
                     rows={5}
-                    className={`w-full px-4 py-3 rounded-xl border-2 transition-all duration-200 focus:outline-none resize-none ${
-                      touched.description && errors.description
-                        ? 'border-red-300 focus:border-red-500 bg-red-50'
-                        : values.description
-                        ? 'border-green-300 focus:border-green-500 bg-green-50'
-                        : 'border-gray-200 focus:border-blue-500 hover:border-gray-300'
-                    }`}
+                    className="w-full px-4 py-3 rounded-xl transition-all duration-200 focus:outline-none resize-none"
                     placeholder="Describe your project..."
+                    style={{
+                      background: touched.description && errors.description
+                        ? 'rgba(239, 68, 68, 0.3)'
+                        : values.description
+                        ? 'rgba(34, 197, 94, 0.3)'
+                        : 'rgba(255, 255, 255, 0.1)',
+                      backdropFilter: 'blur(10px)',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      color: '#f5f5f7'
+                    }}
                   />
                   {touched.description && errors.description && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm animate-in slide-in-from-top-1">
+                    <div className="flex items-center gap-2 text-sm animate-in slide-in-from-top-1" style={{ color: '#ef4444' }}>
                       <AlertCircle className="w-4 h-4" />
                       <span>{errors.description}</span>
                     </div>
@@ -144,7 +172,7 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
 
                 {/* Technology Stack */}
                 <div className="space-y-2">
-                  <label htmlFor="stack" className="block text-sm font-semibold text-gray-700">
+                  <label htmlFor="stack" className="block text-sm font-semibold" style={{ color: '#f5f5f7' }}>
                     Technology Stack *
                   </label>
                   <div className="relative">
@@ -155,17 +183,21 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
                         const selectedOptions = Array.from(e.target.selectedOptions, option => option.value);
                         setFieldValue('stack', selectedOptions);
                       }}
-                      className={`w-full px-4 py-3 rounded-xl border-2 transition-all duration-200 focus:outline-none ${
-                        touched.stack && errors.stack
-                          ? 'border-red-300 focus:border-red-500 bg-red-50'
-                          : values.stack.length > 0
-                          ? 'border-green-300 focus:border-green-500 bg-green-50'
-                          : 'border-gray-200 focus:border-blue-500 hover:border-gray-300'
-                      }`}
+                      className="w-full px-4 py-3 rounded-xl transition-all duration-200 focus:outline-none"
                       size={6}
+                      style={{
+                        background: touched.stack && errors.stack
+                          ? 'rgba(239, 68, 68, 0.3)'
+                          : values.stack.length > 0
+                          ? 'rgba(34, 197, 94, 0.3)'
+                          : 'rgba(255, 255, 255, 0.1)',
+                        backdropFilter: 'blur(10px)',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
+                        color: '#f5f5f7'
+                      }}
                     >
                       {techStacks.map((tech) => (
-                        <option key={tech} value={tech} className="py-1">
+                        <option key={tech} value={tech} className="py-1" style={{ background: '#000' }}>
                           {tech}
                         </option>
                       ))}
@@ -178,7 +210,12 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
                       {values.stack.map((tech) => (
                         <span
                           key={tech}
-                          className="inline-flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-blue-50 to-purple-50 text-blue-700 rounded-lg text-sm font-medium border border-blue-200"
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium"
+                          style={{
+                            background: 'rgba(102, 126, 234, 0.2)',
+                            color: '#f5f5f7',
+                            border: '1px solid rgba(102, 126, 234, 0.3)'
+                          }}
                         >
                           {tech}
                           <button
@@ -186,7 +223,8 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
                             onClick={() => {
                               setFieldValue('stack', values.stack.filter(t => t !== tech));
                             }}
-                            className="hover:text-red-600 transition-colors"
+                            className="transition-colors"
+                            style={{ color: '#a1a1a6' }}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -196,27 +234,36 @@ const EditProject = ({ getProject, updateProject, project: { project, loading } 
                   )}
                   
                   {touched.stack && errors.stack && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm animate-in slide-in-from-top-1">
+                    <div className="flex items-center gap-2 text-sm animate-in slide-in-from-top-1" style={{ color: '#ef4444' }}>
                       <AlertCircle className="w-4 h-4" />
                       <span>{errors.stack}</span>
                     </div>
                   )}
-                  <p className="text-xs text-gray-500 mt-2">Hold Ctrl/Cmd to select multiple technologies</p>
+                  <p className="text-xs mt-2" style={{ color: '#a1a1a6' }}>Hold Ctrl/Cmd to select multiple technologies</p>
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center justify-between pt-6 border-t border-gray-200">
+                <div className="flex items-center justify-between pt-6" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
                   <button
                     type="button"
                     onClick={() => history.goBack()}
-                    className="px-6 py-3 rounded-xl border-2 border-gray-300 text-gray-700 font-semibold hover:bg-gray-50 transition-all"
+                    className="px-6 py-3 rounded-full font-semibold transition-all"
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.1)',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
+                      color: '#f5f5f7'
+                    }}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="flex items-center gap-2 px-8 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                    className="flex items-center gap-2 px-8 py-3 rounded-full font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                    style={{
+                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                      color: '#f5f5f7'
+                    }}
                   >
                     {isSubmitting ? (
                       <>

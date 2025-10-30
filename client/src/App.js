@@ -75,25 +75,27 @@ const App = () => {
         <Router>
           <Navbar />
           <Alert />
-          <Toaster position='top center' reverseOrder={false} />
-          <Switch>
-            <Route exact path="/" component={Landing} />
-            <Route exact path="/login" component={Login} />
-            <Route exact path="/student/login" component={StudentLogin} />
-            <Route exact path="/admin/login" component={AdminLogin} />
-            
-            {/* Student Routes */}
-            <StudentRoute exact path="/student/dashboard" component={StudentDashboard} />
-            <StudentRoute exact path="/student/projects/add" component={AddProject} />
-            <StudentRoute exact path="/student/projects/:id/edit" component={EditProject} />
-            <StudentRoute exact path="/student/projects/:id" component={StudentProjectDetail} />
-            
-            {/* Admin Routes */}
-            <AdminRoute exact path="/admin/dashboard" component={AdminDashboard} />
-            <AdminRoute exact path="/admin/projects" component={AdminProjectList} />
-            <AdminRoute exact path="/admin/projects/:id" component={AdminProjectDetail} />
-            <AdminRoute exact path="/admin/terminal/:projectId" component={Terminal} />
-          </Switch>
+          <Toaster position='top-center' reverseOrder={false} />
+          <div className="main-content">
+            <Switch>
+              <Route exact path="/" component={Landing} />
+              <Route exact path="/login" component={Login} />
+              <Route exact path="/student/login" component={StudentLogin} />
+              <Route exact path="/admin/login" component={AdminLogin} />
+              
+              {/* Student Routes */}
+              <StudentRoute exact path="/student/dashboard" component={StudentDashboard} />
+              <StudentRoute exact path="/student/projects/add" component={AddProject} />
+              <StudentRoute exact path="/student/projects/:id/edit" component={EditProject} />
+              <StudentRoute exact path="/student/projects/:id" component={StudentProjectDetail} />
+              
+              {/* Admin Routes */}
+              <AdminRoute exact path="/admin/dashboard" component={AdminDashboard} />
+              <AdminRoute exact path="/admin/projects" component={AdminProjectList} />
+              <AdminRoute exact path="/admin/projects/:id" component={AdminProjectDetail} />
+              <AdminRoute exact path="/admin/terminal/:projectId" component={Terminal} />
+            </Switch>
+          </div>
         </Router>
       </ThemeProvider>
     </Provider>
