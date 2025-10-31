@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Editor from '@monaco-editor/react';
 import { 
   Save, 
@@ -12,7 +12,8 @@ import {
   FileCode,
   ChevronRight,
   ChevronDown,
-  File
+  File,
+  Plus
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
@@ -82,15 +83,21 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   // Tab management
   const [currentTab, setCurrentTab] = useState(0); // 0: Editor, 1: Terminal, 2: Preview
   
-  // Terminal states
-  const terminalRef = useRef(null);
-  const xtermRef = useRef(null);
-  const fitAddonRef = useRef(null);
-  const socketRef = useRef(null);
+  // Multi-instance terminal states
+  const [terminalInstances, setTerminalInstances] = useState([]);
+  const [activeTerminalId, setActiveTerminalId] = useState(null);
   const [terminalSessionId, setTerminalSessionId] = useState(null);
-  const [terminalConnected, setTerminalConnected] = useState(false);
-  const [manuallyClosedTerminal, setManuallyClosedTerminal] = useState(false);
-  const inputBuffer = useRef(""); // Buffer for input characters
+  const [showTerminalCloseConfirm, setShowTerminalCloseConfirm] = useState(false);
+  const [instanceToClose, setInstanceToClose] = useState(null);
+  
+  // Multi-instance terminal refs (Maps keyed by instanceId)
+  const terminalRefs = useRef(new Map());
+  const xtermRefs = useRef(new Map());
+  const fitAddonRefs = useRef(new Map());
+  const socketRefs = useRef(new Map());
+  const inputBuffers = useRef(new Map());
+  
+  const MAX_TERMINAL_INSTANCES = 5;
   
   // Preview states
   const [previewUrl, setPreviewUrl] = useState('');
@@ -108,13 +115,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      cleanupTerminal();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Note: Terminal cleanup is handled in separate useEffect near terminal functions
 
   const loadProjectFiles = async () => {
     try {
@@ -193,38 +194,69 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedFile, fileContent]);
 
-  // Terminal functions
-  const initializeTerminal = async () => {
-    console.log('[Terminal Init] Starting initialization...');
-    console.log('[Terminal Init] terminalConnected:', terminalConnected);
-    console.log('[Terminal Init] manuallyClosedTerminal:', manuallyClosedTerminal);
+  // Helper: Generate unique instance ID
+  const generateInstanceId = () => {
+    return `ide_term_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  };
+
+  // Helper: Cleanup specific terminal instance
+  const cleanupTerminalInstance = useCallback((instanceId) => {
+    console.log(`[IDE Terminal] Cleaning up instance ${instanceId}...`);
     
-    if (terminalConnected) {
-      console.log('[Terminal Init] Terminal already connected, skipping initialization');
+    // Disconnect socket
+    const socket = socketRefs.current.get(instanceId);
+    if (socket) {
+      socket.disconnect();
+      socketRefs.current.delete(instanceId);
+    }
+    
+    // Dispose xterm
+    const xterm = xtermRefs.current.get(instanceId);
+    if (xterm) {
+      xterm.dispose();
+      xtermRefs.current.delete(instanceId);
+    }
+    
+    // Clear other refs
+    fitAddonRefs.current.delete(instanceId);
+    inputBuffers.current.delete(instanceId);
+    terminalRefs.current.delete(instanceId);
+    
+    // Remove from state
+    setTerminalInstances(prev => prev.filter(inst => inst.id !== instanceId));
+    
+    // Update active terminal if needed
+    setActiveTerminalId(prev => {
+      if (prev === instanceId) {
+        const remaining = terminalInstances.filter(inst => inst.id !== instanceId);
+        return remaining.length > 0 ? remaining[0].id : null;
+      }
+      return prev;
+    });
+  }, [terminalInstances]);
+
+  // Initialize a single terminal instance
+  const initializeTerminalInstance = useCallback(async (instanceId, sessionId) => {
+    console.log(`[IDE Terminal Init] Initializing instance ${instanceId} for session: ${sessionId}`);
+
+    // Prevent re-initialization
+    if (xtermRefs.current.has(instanceId) || socketRefs.current.has(instanceId)) {
+      console.warn(`[IDE Terminal Init] Instance ${instanceId} already initialized`);
       return;
     }
 
     try {
-      console.log('[Terminal Init] Creating terminal session...');
-      // Start terminal session - use correct endpoint based on user role
-      const endpoint = userRole === 'admin' 
-        ? `/api/admin/terminal/${projectId}/start`
-        : `/api/student/terminal/${projectId}/start`;
-      
-      console.log('[Terminal Init] Endpoint:', endpoint);
-      const res = await axios.post(endpoint);
-      const sessionId = res.data.data.sessionId;
-      console.log('[Terminal Init] Session ID received:', sessionId);
-      setTerminalSessionId(sessionId);
-
-      console.log('[Terminal Init] Creating XTerminal instance...');
-      console.log('[Terminal Init] terminalRef.current:', terminalRef.current);
+      const terminalEl = terminalRefs.current.get(instanceId);
+      if (!terminalEl) {
+        console.error(`[IDE Terminal Init] Terminal DOM element not found for ${instanceId}`);
+        return;
+      }
       
       // Initialize xterm
       const term = new XTerminal({
         cursorBlink: true,
         cursorStyle: 'bar',
-        fontSize: 14,
+        fontSize: 13,
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',
         theme: {
           background: '#000000',
@@ -233,161 +265,136 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         convertEol: true,
       });
 
-      console.log('[Terminal Init] XTerminal created, loading FitAddon...');
       const fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
       
-      console.log('[Terminal Init] Opening terminal in container...');
-      if (!terminalRef.current) {
-        console.error('[Terminal Init] ERROR: terminalRef.current is null!');
-        toast.error('Terminal container not found');
-        return;
-      }
-      
-      term.open(terminalRef.current);
-      console.log('[Terminal Init] Terminal opened, calling fit...');
+      term.open(terminalEl);
       
       try {
         fitAddon.fit();
-        console.log('[Terminal Init] Fit successful');
       } catch (fitError) {
-        console.error('[Terminal Init] Fit error:', fitError);
+        console.error(`[IDE Terminal Init] Fit error for ${instanceId}:`, fitError);
       }
 
-      // Store refs BEFORE connecting socket
-      xtermRef.current = term;
-      fitAddonRef.current = fitAddon;
-      
-      console.log('[Terminal Init] XTerminal stored in refs');
-      console.log('[Terminal Init] Terminal element children:', terminalRef.current.children.length);
+      // Store refs
+      xtermRefs.current.set(instanceId, term);
+      fitAddonRefs.current.set(instanceId, fitAddon);
+      inputBuffers.current.set(instanceId, "");
 
-      // Write initial message to confirm terminal is ready
-      term.writeln('\x1b[36mTerminal initialized. Connecting to session...\x1b[0m');
+      term.writeln('\x1b[36mConnecting to terminal session...\x1b[0m');
 
-      // Connect to socket - use /terminal namespace with token
-      console.log('[Terminal Init] Connecting to socket...');
+      // Connect to socket with instanceId
       const token = localStorage.getItem('token');
       const socket = io('/terminal', {
         query: { 
           sessionId,
+          instanceId,
           token
         },
       });
 
       socket.on('connect', () => {
-        console.log('[Terminal Socket] Connected to socket');
-        setTerminalConnected(true);
-        toast.success('Terminal connected');
+        console.log(`[IDE Terminal Socket] Instance ${instanceId} connected`);
+        setTerminalInstances(prev =>
+          prev.map(inst => inst.id === instanceId ? { ...inst, status: 'connected' } : inst)
+        );
       });
 
       socket.on('connected', (data) => {
-        console.log('[Terminal Socket] Session connected:', data);
-        if (xtermRef.current) {
-          xtermRef.current.writeln('\x1b[32mSession connected successfully!\x1b[0m');
+        console.log(`[IDE Terminal Socket] Instance ${instanceId} session connected:`, data);
+        const xterm = xtermRefs.current.get(instanceId);
+        if (xterm) {
+          xterm.writeln('\x1b[32mTerminal ready!\x1b[0m');
         }
-        // Send a newline to get initial prompt
+        // Get initial prompt
         setTimeout(() => {
-          if (socket.connected && xtermRef.current) {
-            console.log('[Terminal Socket] Requesting initial prompt...');
+          if (socket.connected) {
             socket.emit('terminal-input', '\n');
           }
-        }, 300);
+        }, 200);
       });
 
       socket.on('output', (data) => {
-        console.log('[Terminal Socket] Received output (length: ' + data.length + '):', data.substring(0, 100));
-        if (xtermRef.current) {
+        const xterm = xtermRefs.current.get(instanceId);
+        if (xterm) {
           try {
-            xtermRef.current.write(data);
+            xterm.write(data);
           } catch (error) {
-            console.error('[Terminal Socket] Error writing to terminal:', error);
+            console.error(`[IDE Terminal Socket] Error writing to ${instanceId}:`, error);
           }
-        } else {
-          console.warn('[Terminal Socket] XTerm instance not available');
         }
       });
 
       socket.on('error', (data) => {
-        console.error('[Terminal Socket] Error:', data);
-        if (xtermRef.current) {
-          xtermRef.current.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
+        console.error(`[IDE Terminal Socket] Instance ${instanceId} error:`, data);
+        const xterm = xtermRefs.current.get(instanceId);
+        if (xterm) {
+          xterm.write(`\r\n\x1b[31mError: ${data.message}\x1b[0m\r\n`);
         }
         toast.error(data.message);
       });
 
       socket.on('terminated', (data) => {
-        console.log('[Terminal Socket] Terminated:', data);
-        term.write(`\r\n\x1b[33m${data.message}\x1b[0m\r\n`);
-        cleanupTerminal();
+        console.log(`[IDE Terminal Socket] Instance ${instanceId} terminated:`, data);
+        const xterm = xtermRefs.current.get(instanceId);
+        if (xterm) {
+          xterm.write(`\r\n\x1b[33m${data.message}\x1b[0m\r\n`);
+        }
+        cleanupTerminalInstance(instanceId);
       });
 
       socket.on('disconnect', () => {
-        console.log('[Terminal Socket] Disconnected');
-        setTerminalConnected(false);
+        console.log(`[IDE Terminal Socket] Instance ${instanceId} disconnected`);
+        setTerminalInstances(prev =>
+          prev.map(inst => inst.id === instanceId ? { ...inst, status: 'disconnected' } : inst)
+        );
       });
 
-      // Handle terminal input - ROBUST INPUT HANDLING (same as Terminal.js)
-      inputBuffer.current = ""; // Reset buffer
+      // Handle terminal input
+      let instanceBuffer = "";
       term.onData((data) => {
         if (!socket || !socket.connected) {
-          console.warn('[Terminal Input] Input received but socket is not connected');
-          if (xtermRef.current) {
-            xtermRef.current.write('\r\n\x1b[33mTerminal not connected. Please reconnect.\x1b[0m\r\n');
-          }
+          console.warn(`[IDE Terminal Input] Instance ${instanceId} - socket not connected`);
           return;
         }
 
         const code = data.charCodeAt(0);
-        const timestamp = new Date().toLocaleTimeString();
 
         if (data === "\r") {
-          // Enter key - send buffered command
-          console.log(`[Terminal Input ${timestamp}] Enter pressed. Sending buffer: "${inputBuffer.current}\\n"`);
-          socket.emit('terminal-input', inputBuffer.current + "\n");
-          // Local echo for Enter
-          if (xtermRef.current) {
-            xtermRef.current.write("\r\n");
-          }
-          inputBuffer.current = ""; // Clear buffer
+          // Enter key
+          socket.emit('terminal-input', instanceBuffer + "\n");
+          instanceBuffer = "";
         } else if (data === "\x7F") {
-          // Backspace (DEL)
-          if (inputBuffer.current.length > 0) {
-            console.log(`[Terminal Input ${timestamp}] Backspace pressed`);
-            // Local echo for Backspace
-            if (xtermRef.current) {
-              xtermRef.current.write("\b \b");
-            }
-            // Remove last character from buffer
-            inputBuffer.current = inputBuffer.current.slice(0, -1);
-            // Send backspace to backend
+          // Backspace
+          if (instanceBuffer.length > 0) {
+            instanceBuffer = instanceBuffer.slice(0, -1);
             socket.emit('terminal-input', data);
           }
         } else if (code < 32) {
-          // Control characters (Ctrl+C, Ctrl+D, etc.)
-          console.log(`[Terminal Input ${timestamp}] Control character (code: ${code}). Sending to backend`);
+          // Control characters
           socket.emit('terminal-input', data);
-          // No local echo for control characters
-        } else if (code >= 32) {
+        } else {
           // Printable characters
-          console.log(`[Terminal Input ${timestamp}] Printable character: '${data}'. Local echo + buffering`);
-          // LOCAL ECHO - show character immediately
-          if (xtermRef.current) {
-            xtermRef.current.write(data);
-          }
-          // Add to buffer
-          inputBuffer.current += data;
-          // Don't send yet - wait for Enter
+          instanceBuffer += data;
+          // Note: No local echo - let backend handle it for multi-instance
         }
+        
+        // Update buffer in ref
+        inputBuffers.current.set(instanceId, instanceBuffer);
       });
 
-      socketRef.current = socket;
+      socketRefs.current.set(instanceId, socket);
 
       // Handle resize
       const handleResize = () => {
         try {
-          if (fitAddon && term && terminalRef.current) {
-            // Check if terminal container has valid dimensions
-            const rect = terminalRef.current.getBoundingClientRect();
+          const fitAddon = fitAddonRefs.current.get(instanceId);
+          const term = xtermRefs.current.get(instanceId);
+          const terminalEl = terminalRefs.current.get(instanceId);
+          const socket = socketRefs.current.get(instanceId);
+          
+          if (fitAddon && term && terminalEl && socket) {
+            const rect = terminalEl.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0) {
               fitAddon.fit();
               const { rows, cols } = term;
@@ -397,59 +404,192 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             }
           }
         } catch (error) {
-          console.error('Error resizing terminal:', error);
+          console.error(`[IDE Terminal] Resize error for ${instanceId}:`, error);
         }
       };
+      
       window.addEventListener('resize', handleResize);
+      setTimeout(handleResize, 200);
       
-      // Initial resize
-      setTimeout(handleResize, 150);
-      
-      // Mark as not manually closed since it successfully connected
-      setManuallyClosedTerminal(false);
-      console.log('[Terminal Init] Initialization complete!');
+      console.log(`[IDE Terminal Init] Instance ${instanceId} initialization complete`);
     } catch (error) {
-      console.error('[Terminal Init] Error during initialization:', error);
-      toast.error('Failed to start terminal');
+      console.error(`[IDE Terminal Init] Error initializing ${instanceId}:`, error);
+      cleanupTerminalInstance(instanceId);
+      toast.error('Failed to initialize terminal instance');
     }
-  };
+  }, [cleanupTerminalInstance]);
 
-  const cleanupTerminal = () => {
-    if (socketRef.current) {
-      socketRef.current.disconnect();
-      socketRef.current = null;
-    }
-    if (xtermRef.current) {
-      xtermRef.current.dispose();
-      xtermRef.current = null;
-    }
-    if (terminalSessionId) {
-      // Use correct endpoint based on user role
-      const endpoint = userRole === 'admin' 
-        ? `/api/admin/terminal/${terminalSessionId}/terminate`
-        : `/api/student/terminal/${terminalSessionId}/terminate`;
-      axios.post(endpoint).catch(console.error);
-    }
-    // Reset input buffer
-    inputBuffer.current = "";
-    setTerminalConnected(false);
-    setTerminalSessionId(null);
-  };
-
-  const handleTerminateTerminal = () => {
-    if (!terminalConnected) {
-      toast.error('Terminal not connected');
+  // Start terminal session (creates first terminal)
+  const handleStartTerminal = useCallback(async () => {
+    if (terminalInstances.length > 0 || terminalSessionId) {
+      console.log('[IDE Terminal] Session already active');
       return;
     }
-    setManuallyClosedTerminal(true); // Mark as manually closed
-    cleanupTerminal();
-    toast.success('Terminal session terminated');
-  };
 
-  const handleReconnectTerminal = async () => {
-    setManuallyClosedTerminal(false); // Reset manual close flag
-    await initializeTerminal();
-  };
+    try {
+      console.log('[IDE Terminal] Starting terminal session...');
+      const endpoint = userRole === 'admin' 
+        ? `/api/admin/terminal/${projectId}/start`
+        : `/api/student/terminal/${projectId}/start`;
+      
+      const res = await axios.post(endpoint);
+      const sessionId = res.data.data.sessionId;
+      console.log('[IDE Terminal] Session ID received:', sessionId);
+      setTerminalSessionId(sessionId);
+
+      // Create first terminal instance
+      const instanceId = generateInstanceId();
+      setTerminalInstances([{ id: instanceId, status: 'connecting', label: 'Terminal 1' }]);
+      setActiveTerminalId(instanceId);
+
+      // Initialize after DOM update
+      setTimeout(() => {
+        initializeTerminalInstance(instanceId, sessionId);
+      }, 100);
+
+      toast.success('Terminal session started');
+    } catch (error) {
+      console.error('[IDE Terminal] Error starting session:', error);
+      toast.error('Failed to start terminal session');
+    }
+  }, [terminalInstances, terminalSessionId, projectId, userRole, initializeTerminalInstance]);
+
+  // Create new terminal instance (in same container)
+  const createNewTerminalInstance = useCallback(async () => {
+    if (terminalInstances.length >= MAX_TERMINAL_INSTANCES) {
+      toast.warning(`Maximum ${MAX_TERMINAL_INSTANCES} terminals allowed`);
+      return;
+    }
+
+    if (!terminalSessionId) {
+      toast.error('No active terminal session');
+      return;
+    }
+
+    const instanceId = generateInstanceId();
+    console.log(`[IDE Terminal] Creating new instance: ${instanceId}`);
+
+    setTerminalInstances(prev => [
+      ...prev,
+      { id: instanceId, status: 'connecting', label: `Terminal ${prev.length + 1}` }
+    ]);
+    setActiveTerminalId(instanceId);
+
+    // Initialize after DOM update
+    setTimeout(() => {
+      initializeTerminalInstance(instanceId, terminalSessionId);
+    }, 100);
+  }, [terminalInstances, terminalSessionId, initializeTerminalInstance]);
+
+  // Request to close terminal instance
+  const requestCloseTerminalInstance = useCallback((instanceId) => {
+    console.log(`[IDE Terminal] Requesting to close instance ${instanceId}`);
+    setInstanceToClose(instanceId);
+    setShowTerminalCloseConfirm(true);
+  }, []);
+
+  // Confirm and close terminal instance
+  const confirmCloseTerminalInstance = useCallback(() => {
+    if (!instanceToClose) return;
+
+    console.log(`[IDE Terminal] Closing instance ${instanceToClose}`);
+    const socket = socketRefs.current.get(instanceToClose);
+    if (socket && socket.connected) {
+      socket.emit('close-instance', (response) => {
+        if (response?.success) {
+          console.log(`[IDE Terminal] Instance ${instanceToClose} closed successfully`);
+        }
+      });
+    } else {
+      cleanupTerminalInstance(instanceToClose);
+    }
+
+    setShowTerminalCloseConfirm(false);
+    setInstanceToClose(null);
+  }, [instanceToClose, cleanupTerminalInstance]);
+
+  // Cancel close
+  const cancelCloseTerminalInstance = useCallback(() => {
+    setShowTerminalCloseConfirm(false);
+    setInstanceToClose(null);
+  }, []);
+
+  // Terminate entire terminal session (all instances)
+  const handleTerminateAllTerminals = useCallback(async () => {
+    if (terminalInstances.length === 0) {
+      toast.error('No active terminals');
+      return;
+    }
+
+    console.log('[IDE Terminal] Terminating all terminals...');
+    
+    // Cleanup all instances
+    terminalInstances.forEach(inst => {
+      cleanupTerminalInstance(inst.id);
+    });
+
+    // Terminate session on backend
+    if (terminalSessionId) {
+      try {
+        const endpoint = userRole === 'admin' 
+          ? `/api/admin/terminal/${terminalSessionId}/terminate`
+          : `/api/student/terminal/${terminalSessionId}/terminate`;
+        await axios.post(endpoint);
+      } catch (error) {
+        console.error('[IDE Terminal] Error terminating session:', error);
+      }
+    }
+
+    setTerminalInstances([]);
+    setActiveTerminalId(null);
+    setTerminalSessionId(null);
+    toast.success('All terminals terminated');
+  }, [terminalInstances, terminalSessionId, userRole, cleanupTerminalInstance]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      terminalInstances.forEach(inst => {
+        cleanupTerminalInstance(inst.id);
+      });
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Handle resize for active terminal
+  useEffect(() => {
+    if (!activeTerminalId) return;
+
+    const handleResize = () => {
+      const fitAddon = fitAddonRefs.current.get(activeTerminalId);
+      const term = xtermRefs.current.get(activeTerminalId);
+      const terminalEl = terminalRefs.current.get(activeTerminalId);
+      const socket = socketRefs.current.get(activeTerminalId);
+      
+      if (fitAddon && term && terminalEl && socket) {
+        try {
+          const rect = terminalEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            fitAddon.fit();
+            const { rows, cols } = term;
+            if (rows > 0 && cols > 0) {
+              socket.emit('resize', { rows, cols });
+            }
+          }
+        } catch (error) {
+          console.error('[IDE Terminal] Resize error:', error);
+        }
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    // Initial resize
+    const timer = setTimeout(handleResize, 300);
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      clearTimeout(timer);
+    };
+  }, [activeTerminalId]);
 
   const refreshPreview = () => {
     if (iframeRef.current) {
@@ -464,14 +604,14 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     if (isModified) {
       setShowCloseConfirm(true);
     } else {
-      // No unsaved changes, close directly
-      cleanupTerminal();
+      // Cleanup all terminals and close
+      handleTerminateAllTerminals();
       onClose();
     }
   };
 
   const confirmClose = () => {
-    cleanupTerminal();
+    handleTerminateAllTerminals();
     setShowCloseConfirm(false);
     onClose();
   };
@@ -483,61 +623,40 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   // Handle tab change
   const handleTabChange = (event, newValue) => {
     console.log('[Tab Change] Switching to tab:', newValue);
-    console.log('[Tab Change] terminalConnected:', terminalConnected);
-    console.log('[Tab Change] manuallyClosedTerminal:', manuallyClosedTerminal);
-    console.log('[Tab Change] terminalRef.current:', terminalRef.current);
-    console.log('[Tab Change] xtermRef.current:', xtermRef.current);
-    
     setCurrentTab(newValue);
     
-    // Initialize terminal when switching to terminal tab (only if not manually closed and not already connected)
-    if (newValue === 1 && !terminalConnected && !manuallyClosedTerminal) {
-      console.log('[Tab Change] Will initialize terminal...');
-      // Wait for DOM to be ready
+    // Auto-start terminal when switching to terminal tab (if no terminals exist)
+    if (newValue === 1 && terminalInstances.length === 0 && !terminalSessionId) {
+      console.log('[Tab Change] Auto-starting terminal...');
       setTimeout(() => {
-        if (terminalRef.current) {
-          console.log('[Tab Change] Terminal ref is ready, initializing...');
-          initializeTerminal();
-        } else {
-          console.error('[Tab Change] Terminal ref not ready after timeout');
-          toast.error('Terminal container not found. Please try again.');
-        }
+        handleStartTerminal();
       }, 200);
     }
     
-    // Refit terminal when switching back to terminal tab
-    if (newValue === 1 && terminalConnected && fitAddonRef.current && xtermRef.current) {
-      console.log('[Tab Change] Terminal already connected, refitting in 150ms...');
+    // Refit active terminal when switching back to terminal tab
+    if (newValue === 1 && activeTerminalId) {
+      console.log('[Tab Change] Refitting active terminal...');
       setTimeout(() => {
-        try {
-          // Check if terminal container is visible and has dimensions
-          if (terminalRef.current) {
-            const rect = terminalRef.current.getBoundingClientRect();
-            console.log('[Tab Change] Terminal container dimensions:', {
-              width: rect.width,
-              height: rect.height,
-              display: window.getComputedStyle(terminalRef.current).display,
-              visibility: window.getComputedStyle(terminalRef.current).visibility
-            });
-            
+        const fitAddon = fitAddonRefs.current.get(activeTerminalId);
+        const term = xtermRefs.current.get(activeTerminalId);
+        const terminalEl = terminalRefs.current.get(activeTerminalId);
+        const socket = socketRefs.current.get(activeTerminalId);
+        
+        if (fitAddon && term && terminalEl && socket) {
+          try {
+            const rect = terminalEl.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0) {
-              console.log('[Tab Change] Calling fit...');
-              fitAddonRef.current.fit();
-              const { rows, cols } = xtermRef.current;
-              if (socketRef.current && socketRef.current.connected) {
-                socketRef.current.emit('resize', { rows, cols });
+              fitAddon.fit();
+              const { rows, cols } = term;
+              if (rows > 0 && cols > 0) {
+                socket.emit('resize', { rows, cols });
               }
-              console.log('[Tab Change] Fit complete');
-            } else {
-              console.warn('[Tab Change] Terminal container has no dimensions, skipping fit');
             }
-          } else {
-            console.error('[Tab Change] terminalRef.current is null');
+          } catch (error) {
+            console.error('[Tab Change] Resize error:', error);
           }
-        } catch (error) {
-          console.error('[Tab Change] Error fitting terminal:', error);
         }
-      }, 150); // Increased timeout to ensure DOM is ready
+      }, 150);
     }
   };
 
@@ -852,12 +971,30 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 backdropFilter: 'blur(20px)',
                 borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
               }}>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs" style={{ color: '#a1a1a6' }}>Terminals</span>
+                  {terminalInstances.length > 0 && terminalInstances.length < MAX_TERMINAL_INSTANCES && (
+                    <button
+                      className="px-2 py-1 text-xs rounded transition-all flex items-center gap-1.5 hover:bg-white/10"
+                      onClick={createNewTerminalInstance}
+                      title="Add new terminal in same container"
+                      style={{
+                        background: 'rgba(102, 126, 234, 0.3)',
+                        border: '1px solid rgba(102, 126, 234, 0.5)',
+                        color: '#f5f5f7'
+                      }}
+                    >
+                      <Plus className="w-3 h-3" />
+                      New ({terminalInstances.length}/{MAX_TERMINAL_INSTANCES})
+                    </button>
+                  )}
+                </div>
                 <div className="flex-1"></div>
                 <button
                   className="px-2 py-1 text-xs rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                  onClick={handleTerminateTerminal}
-                  disabled={!terminalConnected}
-                  title="Close Terminal"
+                  onClick={handleTerminateAllTerminals}
+                  disabled={terminalInstances.length === 0}
+                  title="Terminate All Terminals"
                   style={{
                     background: 'rgba(249, 115, 22, 0.3)',
                     border: '1px solid rgba(249, 115, 22, 0.5)',
@@ -865,50 +1002,90 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                   }}
                 >
                   <X className="w-3 h-3" />
-                  Close
+                  Close All
                 </button>
               </div>
 
+              {/* Terminal Tabs */}
+              {terminalInstances.length > 0 && (
+                <div className="flex items-center gap-1 px-2 py-1" style={{
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+                  overflowX: 'auto'
+                }}>
+                  {terminalInstances.map((instance) => (
+                    <div
+                      key={instance.id}
+                      className="flex items-center gap-2 px-3 py-1 rounded cursor-pointer transition-all text-xs"
+                      style={{
+                        background: activeTerminalId === instance.id 
+                          ? 'rgba(102, 126, 234, 0.4)' 
+                          : 'rgba(255, 255, 255, 0.05)',
+                        border: `1px solid ${activeTerminalId === instance.id ? 'rgba(102, 126, 234, 0.6)' : 'rgba(255, 255, 255, 0.1)'}`,
+                        color: '#f5f5f7'
+                      }}
+                      onClick={() => setActiveTerminalId(instance.id)}
+                    >
+                      <TerminalIcon className="w-3 h-3" />
+                      <span>{instance.label}</span>
+                      <span className={`text-xs px-1.5 py-0.5 rounded ${
+                        instance.status === 'connected'
+                          ? 'bg-green-500/30 text-green-300'
+                          : 'bg-yellow-500/30 text-yellow-300'
+                      }`}>
+                        {instance.status === 'connected' ? '●' : '○'}
+                      </span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          requestCloseTerminalInstance(instance.id);
+                        }}
+                        className="ml-1 p-0.5 hover:bg-red-500/50 rounded transition-colors"
+                        title="Close this terminal"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* Terminal Container */}
               <div className="flex-1 relative">
-                {/* Terminal Element - Always rendered but visibility controlled */}
-                <div 
-                  className="absolute inset-0 bg-black" 
-                  ref={terminalRef}
-                  style={{ 
-                    visibility: terminalConnected || (!terminalConnected && !manuallyClosedTerminal && terminalSessionId) ? 'visible' : 'hidden',
-                    zIndex: 1
-                  }}
-                />
-                
-                {/* Loading State */}
-                {!terminalConnected && !manuallyClosedTerminal && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: '#000', zIndex: 2 }}>
-                    <Loader2 className="w-8 h-8 animate-spin mb-3" style={{ color: '#667eea' }} />
-                    <p className="text-sm" style={{ color: '#f5f5f7' }}>Connecting to terminal...</p>
-                    <p className="text-xs mt-2" style={{ color: '#a1a1a6' }}>
-                      {terminalSessionId ? 'Establishing socket connection...' : 'Starting session...'}
-                    </p>
-                  </div>
-                )}
-                
-                {/* Reconnect State */}
-                {manuallyClosedTerminal && !terminalConnected && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: '#000', zIndex: 2 }}>
+                {terminalInstances.length === 0 ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: '#000' }}>
                     <TerminalIcon className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
-                    <p className="text-base mb-4" style={{ color: '#f5f5f7' }}>Terminal Closed</p>
+                    <p className="text-base mb-4" style={{ color: '#f5f5f7' }}>No Active Terminals</p>
                     <button
-                      onClick={handleReconnectTerminal}
+                      onClick={handleStartTerminal}
                       className="px-4 py-2 rounded-lg transition-all flex items-center gap-2"
                       style={{
                         background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                         color: '#f5f5f7'
                       }}
                     >
-                      <RefreshCw className="w-4 h-4" />
-                      Reconnect Terminal
+                      <TerminalIcon className="w-4 h-4" />
+                      Launch Terminal
                     </button>
+                    <p className="text-xs mt-3" style={{ color: '#a1a1a6' }}>
+                      Run multiple terminals in the same container
+                    </p>
                   </div>
+                ) : (
+                  <>
+                    {terminalInstances.map((instance) => (
+                      <div
+                        key={instance.id}
+                        ref={(el) => {
+                          if (el) terminalRefs.current.set(instance.id, el);
+                        }}
+                        className="absolute inset-0 bg-black"
+                        style={{ 
+                          display: activeTerminalId === instance.id ? 'block' : 'none'
+                        }}
+                      />
+                    ))}
+                  </>
                 )}
               </div>
             </div>
@@ -996,9 +1173,9 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               )}
             </div>
             <div className="flex items-center gap-4">
-              {currentTab === 1 && (
-                <span style={{ color: terminalConnected ? '#22c55e' : '#ef4444' }}>
-                  {terminalConnected ? '● Connected' : '○ Disconnected'}
+              {currentTab === 1 && terminalInstances.length > 0 && (
+                <span style={{ color: '#22c55e' }}>
+                  ● {terminalInstances.length} Terminal{terminalInstances.length > 1 ? 's' : ''}
                 </span>
               )}
               <span>UTF-8</span>
@@ -1070,6 +1247,63 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 }}
               >
                 {isModified ? 'Close Anyway' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Terminal Close Confirmation Modal */}
+      {showTerminalCloseConfirm && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100001 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(249, 115, 22, 0.2)' }}>
+                <TerminalIcon className="w-6 h-6" style={{ color: '#f97316' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Close Terminal?
+                </h3>
+                <p className="text-sm leading-relaxed" style={{ color: '#a1a1a6' }}>
+                  Are you sure you want to close this terminal? Any running processes will be terminated.
+                </p>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={cancelCloseTerminalInstance}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmCloseTerminalInstance}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #f97316 0%, #ea580c 100%)',
+                  color: '#fff'
+                }}
+              >
+                Close Terminal
               </button>
             </div>
           </div>

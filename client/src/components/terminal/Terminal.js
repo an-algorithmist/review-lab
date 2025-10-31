@@ -14,7 +14,9 @@ import {
   Loader2,
   Terminal as TerminalIcon,
   User,
-  Layers
+  Layers,
+  Plus,
+  X
 } from 'lucide-react';
 import {
   startTerminal,
@@ -37,34 +39,99 @@ const Terminal = ({
 }) => {
   const { projectId } = useParams();
   const history = useHistory();
-  const terminalRef = useRef(null); // DOM element for xterm
-  const socketRef = useRef(null); // Socket instance
-  const xtermRef = useRef(null); // Xterm instance
-  const fitAddonRef = useRef(null); // Xterm FitAddon instance
+  
+  // Multi-instance state and refs
+  const [terminalInstances, setTerminalInstances] = useState([]);
+  const [activeTerminalId, setActiveTerminalId] = useState(null);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [instanceToClose, setInstanceToClose] = useState(null);
+  const terminalRefs = useRef(new Map()); // instanceId -> DOM element
+  const socketRefs = useRef(new Map()); // instanceId -> socket
+  const xtermRefs = useRef(new Map()); // instanceId -> xterm instance
+  const fitAddonRefs = useRef(new Map()); // instanceId -> fitAddon
+  const inputBuffers = useRef(new Map()); // instanceId -> input buffer
+  
   const [initializing, setInitializing] = useState(true);
-  const inputBuffer = useRef("");
+  const MAX_INSTANCES = 5;
 
-  // --- Centralized Cleanup Function ---
-  const cleanupTerminalResources = useCallback(() => {
-    console.log("[Client Cleanup] Cleaning up terminal resources...");
-    // Disconnect socket and remove listeners
-    if (socketRef.current) {
-      console.log("[Client Cleanup] Disconnecting socket...");
-      socketRef.current.disconnect();
-      socketRef.current = null; // Clear ref
+  // Generate unique instance ID
+  const generateInstanceId = () => {
+    return `term_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  };
+
+  // Cleanup specific terminal instance
+  const cleanupInstanceResources = useCallback((instanceId) => {
+    console.log(`[Client Cleanup] Cleaning up instance ${instanceId}...`);
+    
+    // Disconnect socket
+    const socket = socketRefs.current.get(instanceId);
+    if (socket) {
+      console.log(`[Client Cleanup] Disconnecting socket for instance ${instanceId}...`);
+      socket.disconnect();
+      socketRefs.current.delete(instanceId);
     }
+    
     // Dispose xterm instance
-    if (xtermRef.current) {
-      console.log("[Client Cleanup] Disposing xterm instance...");
-      xtermRef.current.dispose();
-      xtermRef.current = null; // Clear ref
-      fitAddonRef.current = null; // Addon is disposed with xterm
+    const xterm = xtermRefs.current.get(instanceId);
+    if (xterm) {
+      console.log(`[Client Cleanup] Disposing xterm for instance ${instanceId}...`);
+      xterm.dispose();
+      xtermRefs.current.delete(instanceId);
     }
-    // Reset input buffer
-    inputBuffer.current = "";
-    // Optionally dispatch disconnected state if not already handled by socket disconnect event
-    // dispatch(terminalDisconnected()); // Consider if needed here or rely on socket event
-  }, []); // No dependencies needed - only uses refs
+    
+    // Clear other refs
+    fitAddonRefs.current.delete(instanceId);
+    inputBuffers.current.delete(instanceId);
+    terminalRefs.current.delete(instanceId);
+    
+    // Remove instance from state
+    setTerminalInstances(prev => prev.filter(inst => inst.id !== instanceId));
+    
+    // Update active terminal if needed
+    setActiveTerminalId(prev => {
+      if (prev === instanceId) {
+        const remaining = terminalInstances.filter(inst => inst.id !== instanceId);
+        return remaining.length > 0 ? remaining[0].id : null;
+      }
+      return prev;
+    });
+  }, [terminalInstances]);
+
+  // Request to close terminal instance with confirmation
+  const requestCloseTerminal = useCallback((instanceId) => {
+    console.log(`[Client] Requesting to close instance ${instanceId}`);
+    setInstanceToClose(instanceId);
+    setShowCloseConfirm(true);
+  }, []);
+
+  // Confirm and close terminal instance
+  const confirmCloseTerminal = useCallback(() => {
+    if (!instanceToClose) return;
+
+    console.log(`[Client] Closing instance ${instanceToClose}`);
+    const socket = socketRefs.current.get(instanceToClose);
+    if (socket && socket.connected) {
+      // Send close-instance event to server
+      socket.emit("close-instance", (response) => {
+        console.log(`[Client] Close response:`, response);
+        if (response?.success) {
+          cleanupInstanceResources(instanceToClose);
+        }
+      });
+    } else {
+      // Socket not connected, just cleanup locally
+      cleanupInstanceResources(instanceToClose);
+    }
+
+    setShowCloseConfirm(false);
+    setInstanceToClose(null);
+  }, [instanceToClose, cleanupInstanceResources]);
+
+  // Cancel close
+  const cancelCloseTerminal = useCallback(() => {
+    setShowCloseConfirm(false);
+    setInstanceToClose(null);
+  }, []);
 
   // Get project data
   useEffect(() => {
@@ -79,20 +146,27 @@ const Terminal = ({
   }, [projectLoading, project, initializing]);
 
   // --- Terminal Initialization ---
-  const initTerminal = useCallback(
-    (sid) => {
+  const initTerminalInstance = useCallback(
+    (instanceId, sid) => {
       // Prevent re-initialization if already exists
-      if (xtermRef.current || socketRef.current) {
+      if (xtermRefs.current.has(instanceId) || socketRefs.current.has(instanceId)) {
         console.warn(
-          "[Client Init] Attempted to initialize terminal when already initialized. Aborting."
+          `[Client Init] Instance ${instanceId} already initialized. Aborting.`
         );
         return;
       }
-      console.log(`[Client Init] Initializing terminal for session: ${sid}`);
+      console.log(`[Client Init] Initializing instance ${instanceId} for session: ${sid}`);
 
       try {
+        // Get DOM element for this instance
+        const terminalElement = terminalRefs.current.get(instanceId);
+        if (!terminalElement) {
+          console.error(`[Client Init] No DOM element found for instance ${instanceId}`);
+          return;
+        }
+
         // Create terminal instance
-        xtermRef.current = new XTerminal({
+        const xterm = new XTerminal({
           cursorBlink: true,
           cursorStyle: "bar",
           fontFamily: "monospace",
@@ -101,168 +175,184 @@ const Terminal = ({
             background: "#000000",
             foreground: "#ffffff",
           },
-          convertEol: true, // Convert \r\n to \n
-          // Disable default handling if using custom key handler (optional but cleaner)
-          // disableStdin: true, // We will handle input via onData
+          convertEol: true,
         });
-        fitAddonRef.current = new FitAddon();
-        xtermRef.current.loadAddon(fitAddonRef.current);
-        xtermRef.current.open(terminalRef.current);
-        fitAddonRef.current.fit();
+        const fitAddon = new FitAddon();
+        xterm.loadAddon(fitAddon);
+        xterm.open(terminalElement);
+        fitAddon.fit();
+        
+        // Store refs
+        xtermRefs.current.set(instanceId, xterm);
+        fitAddonRefs.current.set(instanceId, fitAddon);
+        inputBuffers.current.set(instanceId, "");
 
-        // Connect to socket.io server
-        socketRef.current = io("/terminal", {
-          query: { token: localStorage.getItem("token"), sessionId: sid },
+        // Connect to socket.io server with instanceId
+        const socket = io("/terminal", {
+          query: { 
+            token: localStorage.getItem("token"), 
+            sessionId: sid,
+            instanceId: instanceId
+          },
         });
+        socketRefs.current.set(instanceId, socket);
 
-        // --- Socket Event Listeners ---
-        socketRef.current.on("connect", () => {
-          console.log("[Client] Socket connected to terminal namespace");
+        // Socket Event Listeners
+        socket.on("connect", () => {
+          console.log(`[Client] Instance ${instanceId} socket connected`);
           terminalConnected();
-          // Fit terminal on connect after potential layout shifts
-          setTimeout(() => fitAddonRef.current?.fit(), 100);
+          // Fit terminal on connect
+          setTimeout(() => {
+            const fit = fitAddonRefs.current.get(instanceId);
+            fit?.fit();
+          }, 100);
         });
 
-        socketRef.current.on("output", (data) => {
-          console.log("[Client] Received output:", data);
-          // *** ADD DETAILED LOGGING HERE ***
+        socket.on("connected", (data) => {
+          console.log(`[Client] Instance ${instanceId} connected:`, data);
+          // Update instance status
+          setTerminalInstances(prev => 
+            prev.map(inst => 
+              inst.id === instanceId 
+                ? { ...inst, status: 'connected' }
+                : inst
+            )
+          );
+        });
+
+        socket.on("output", (data) => {
           const timestamp = new Date().toLocaleTimeString();
           console.log(
-            `[Client Output ${timestamp}] Received ${data.length} chars. Writing to xterm.`
+            `[Client Output ${timestamp}] Instance ${instanceId} received ${data.length} chars`
           );
-          if (xtermRef.current) {
-            xtermRef.current.write(data);
+          const term = xtermRefs.current.get(instanceId);
+          if (term) {
+            term.write(data);
           } else {
             console.warn(
-              `[Client Output ${timestamp}] Received data but xtermRef is null!`
+              `[Client Output ${timestamp}] Instance ${instanceId} xterm not found!`
             );
           }
         });
 
-        socketRef.current.on("disconnect", (reason) => {
-          console.log(`[Client] Socket disconnected: ${reason}`);
-          if (xtermRef.current) {
-            xtermRef.current.writeln(
-              `\r\n\r\n[Socket disconnected: ${reason}]\r\n`
-            );
+        socket.on("disconnect", (reason) => {
+          console.log(`[Client] Instance ${instanceId} disconnected: ${reason}`);
+          const term = xtermRefs.current.get(instanceId);
+          if (term) {
+            term.writeln(`\r\n\r\n[Socket disconnected: ${reason}]\r\n`);
           }
-          // Ensure cleanup happens on disconnect
-          cleanupTerminalResources();
-          // Update Redux state
-          terminalDisconnected();
+          cleanupInstanceResources(instanceId);
+          // Update Redux state if this was the last instance
+          if (terminalInstances.length <= 1) {
+            terminalDisconnected();
+          }
         });
 
-        socketRef.current.on("error", (data) => {
-          console.error(`[Client] Socket error: ${data.message}`);
-          if (xtermRef.current) {
-            xtermRef.current.writeln(`\r\n\r\n[ERROR: ${data.message}]\r\n`);
+        socket.on("error", (data) => {
+          console.error(`[Client] Instance ${instanceId} error: ${data.message}`);
+          const term = xtermRefs.current.get(instanceId);
+          if (term) {
+            term.writeln(`\r\n\r\n[ERROR: ${data.message}]\r\n`);
           }
-          // Cleanup on error
-          cleanupTerminalResources();
+          cleanupInstanceResources(instanceId);
         });
 
-        socketRef.current.on("terminated", (data) => {
-          console.log(`[Client] Received terminated event: ${data.message}`);
-          if (xtermRef.current) {
-            xtermRef.current.writeln(`\r\n\r\n[${data.message}]\r\n`);
+        socket.on("terminated", (data) => {
+          console.log(`[Client] Instance ${instanceId} terminated: ${data.message}`);
+          const term = xtermRefs.current.get(instanceId);
+          if (term) {
+            term.writeln(`\r\n\r\n[${data.message}]\r\n`);
           }
-          // Ensure cleanup happens
-          cleanupTerminalResources();
-          // Update Redux state if needed (terminateTerminal action might handle this)
+          cleanupInstanceResources(instanceId);
         });
 
-        // --- Input Handling (Modified - No Local Echo for Printables) ---
-        inputBuffer.current = ""; // Reset buffer
-        xtermRef.current.onData((data) => {
-          if (!socketRef.current || !socketRef.current.connected) {
+        // Input Handling
+        xterm.onData((data) => {
+          const sock = socketRefs.current.get(instanceId);
+          if (!sock || !sock.connected) {
             console.warn(
-              "[Client Input] Input received but socket is not connected."
+              `[Client Input] Instance ${instanceId} input received but socket not connected.`
             );
             return;
           }
 
           const code = data.charCodeAt(0);
-          const timestamp = new Date().toLocaleTimeString(); // For logging
+          const timestamp = new Date().toLocaleTimeString();
+          const buffer = inputBuffers.current.get(instanceId) || "";
 
           if (data === "\r") {
-            // Enter key (carriage return)
+            // Enter key
             console.log(
-              `[Client Input ${timestamp}] Enter pressed. Sending buffer: "${inputBuffer.current}\\n"`
+              `[Client Input ${timestamp}] Instance ${instanceId} Enter pressed. Sending buffer: "${buffer}\\n"`
             );
-            if (socketRef.current) {
-              // Send the buffered command + newline
-              socketRef.current.emit("input", inputBuffer.current + "\n");
-            }
-            // Local echo for Enter
-            xtermRef.current.write("\r\n");
-            inputBuffer.current = ""; // Clear local buffer
+            sock.emit("terminal-input", buffer + "\n");
+            xterm.write("\r\n");
+            inputBuffers.current.set(instanceId, "");
           } else if (data === "\x7F") {
-            // Backspace (DEL)
-            if (inputBuffer.current.length > 0) {
-              console.log(`[Client Input ${timestamp}] Backspace pressed.`);
-              // Local echo for Backspace
-              xtermRef.current.write("\b \b");
-              // Remove last character from local buffer
-              inputBuffer.current = inputBuffer.current.slice(0, -1);
-              // Send Backspace control character to backend (The backend needs to handle this)
-              if (socketRef.current) {
-                console.log(
-                  `[Client Input ${timestamp}] Sending Backspace (\\x7F) to backend.`
-                );
-                socketRef.current.emit("input", data); // Send \x7F
-              }
-            } else {
-              console.log(
-                `[Client Input ${timestamp}] Backspace pressed but buffer is empty.`
-              );
+            // Backspace
+            if (buffer.length > 0) {
+              console.log(`[Client Input ${timestamp}] Instance ${instanceId} Backspace pressed.`);
+              xterm.write("\b \b");
+              inputBuffers.current.set(instanceId, buffer.slice(0, -1));
+              sock.emit("terminal-input", data);
             }
           } else if (code < 32) {
-            // Other Control Characters (like Ctrl+C \x03)
+            // Control characters
             console.log(
-              `[Client Input ${timestamp}] Control character (code: ${code}). Sending immediately to backend.`
+              `[Client Input ${timestamp}] Instance ${instanceId} Control character (code: ${code})`
             );
-            // Send control characters immediately
-            if (socketRef.current) {
-              socketRef.current.emit("input", data);
-            }
-            // No local echo for control characters usually
+            sock.emit("terminal-input", data);
           } else if (code >= 32) {
-            // Printable Characters
-            console.log(
-              `[Client Input ${timestamp}] Printable character: '${data}'. Local echo + Buffering.`
-            );
-            // --- RE-ENABLE LOCAL ECHO ---
-            xtermRef.current.write(data); // Echo locally
-
-            // Append to local buffer
-            inputBuffer.current += data;
-
-            // --- DO NOT SEND CHARACTER YET ---
-            // We will send the whole buffer only on Enter.
-            // The backend will buffer the line based on receiving '\n'.
-            // No need to send individual chars here if backend buffers.
-          } else {
-            console.log(
-              `[Client Input ${timestamp}] Unhandled character code: ${code}`
-            );
+            // Printable characters
+            xterm.write(data); // Local echo
+            inputBuffers.current.set(instanceId, buffer + data);
           }
         });
-        // ... (rest of initTerminal)
+
       } catch (error) {
         console.error(
-          "[Client Init] Error during terminal initialization:",
+          `[Client Init] Error initializing instance ${instanceId}:`,
           error
         );
-        cleanupTerminalResources(); // Clean up if init fails midway
+        cleanupInstanceResources(instanceId);
       }
     },
-    [terminalConnected, terminalDisconnected, cleanupTerminalResources]
-  ); // Dependencies that are actually used
+    [terminalConnected, terminalDisconnected, cleanupInstanceResources, terminalInstances]
+  );
 
-  // --- Start Terminal ---
+  // Create new terminal instance
+  const createNewTerminal = useCallback(async () => {
+    if (terminalInstances.length >= MAX_INSTANCES) {
+      alert(`Maximum of ${MAX_INSTANCES} terminal instances allowed`);
+      return;
+    }
+
+    if (!sessionId || !isActive) {
+      console.warn("[Client] Cannot create terminal: no active session");
+      alert("Please start a terminal session first");
+      return;
+    }
+
+    const instanceId = generateInstanceId();
+    console.log(`[Client] Creating new terminal instance: ${instanceId}`);
+
+    // Add instance to state
+    setTerminalInstances(prev => [
+      ...prev,
+      { id: instanceId, status: 'connecting', label: `Terminal ${prev.length + 1}` }
+    ]);
+    setActiveTerminalId(instanceId);
+
+    // Initialize terminal after DOM element is created
+    setTimeout(() => {
+      initTerminalInstance(instanceId, sessionId);
+    }, 100);
+  }, [terminalInstances, sessionId, isActive, initTerminalInstance]);
+
+  // Start Terminal Session
   const handleStartTerminal = async () => {
     // Prevent starting if already active
-    if (isActive || xtermRef.current || socketRef.current) {
+    if (isActive || terminalInstances.length > 0) {
       console.warn(
         "[Client Start] Terminal is already active or initializing."
       );
@@ -272,77 +362,87 @@ const Terminal = ({
     const sid = await startTerminal(projectId); // Calls Redux action
     if (sid) {
       console.log(
-        `[Client Start] Received session ID: ${sid}. Initializing terminal UI.`
+        `[Client Start] Received session ID: ${sid}. Creating first terminal instance.`
       );
-      initTerminal(sid); // Initialize UI components
+      // Create first terminal instance
+      createNewTerminal();
     } else {
       console.error(
         "[Client Start] Failed to get session ID from startTerminal action."
       );
-      // Handle error (e.g., show alert)
+      alert("Failed to start terminal session. Please try again.");
     }
   };
 
-  // --- Terminate Terminal ---
+  // Terminate Terminal Session (closes all instances)
   const handleTerminateTerminal = useCallback(() => {
-    console.log("[Client Terminate] Attempting to terminate terminal...");
-    // Perform cleanup first
-    cleanupTerminalResources();
-    // Then call the backend API via Redux action if a session ID exists in state
+    console.log("[Client Terminate] Attempting to terminate all terminals...");
+    
+    // Cleanup all instances
+    terminalInstances.forEach(instance => {
+      cleanupInstanceResources(instance.id);
+    });
+    
+    // Clear state
+    setTerminalInstances([]);
+    setActiveTerminalId(null);
+    
+    // Call backend API via Redux action if a session ID exists
     if (sessionId) {
       console.log(
         `[Client Terminate] Calling terminateTerminal action for session: ${sessionId}`
       );
-      terminateTerminal(sessionId); // Calls Redux action -> API call
+      terminateTerminal(sessionId);
     } else {
       console.warn(
         "[Client Terminate] No active session ID found in Redux state to terminate."
       );
     }
-  }, [sessionId, terminateTerminal, cleanupTerminalResources]);
+  }, [sessionId, terminateTerminal, terminalInstances, cleanupInstanceResources]);
 
-  // --- Resize Handling ---
+  // Resize Handling for all instances
   useEffect(() => {
     const handleResize = () => {
-      if (
-        fitAddonRef.current &&
-        xtermRef.current &&
-        socketRef.current &&
-        socketRef.current.connected
-      ) {
-        try {
-          fitAddonRef.current.fit();
-          const dims = {
-            cols: xtermRef.current.cols,
-            rows: xtermRef.current.rows,
-          };
-          console.log(
-            `[Client Resize] Resized to ${dims.cols}x${dims.rows}. Emitting resize event.`
-          );
-          socketRef.current.emit("resize", dims);
-        } catch (e) {
-          console.error("[Client Resize] Error during resize handling:", e);
+      terminalInstances.forEach(instance => {
+        const fitAddon = fitAddonRefs.current.get(instance.id);
+        const xterm = xtermRefs.current.get(instance.id);
+        const socket = socketRefs.current.get(instance.id);
+        
+        if (fitAddon && xterm && socket && socket.connected) {
+          try {
+            fitAddon.fit();
+            const dims = {
+              cols: xterm.cols,
+              rows: xterm.rows,
+            };
+            console.log(
+              `[Client Resize] Instance ${instance.id} resized to ${dims.cols}x${dims.rows}`
+            );
+            socket.emit("resize", dims);
+          } catch (e) {
+            console.error(`[Client Resize] Error resizing instance ${instance.id}:`, e);
+          }
         }
-      }
+      });
     };
+    
     window.addEventListener("resize", handleResize);
-    // Initial fit after component mounts and terminal might be ready
+    // Initial fit after component mounts
     setTimeout(handleResize, 150);
 
     return () => {
       console.log("[Client Cleanup] Removing resize listener.");
       window.removeEventListener("resize", handleResize);
     };
-  }, []); // Empty dependency array, relies on refs being current
+  }, [terminalInstances]);
 
-  // --- Component Unmount Cleanup ---
+  // Component Unmount Cleanup
   useEffect(() => {
-    // This effect runs only once on mount and its cleanup runs on unmount
     return () => {
       console.log("[Client Unmount] Component unmounting. Ensuring cleanup.");
-      handleTerminateTerminal(); // Ensure termination and cleanup on unmount
+      handleTerminateTerminal();
     };
-  }, [handleTerminateTerminal]); // Depend on the stable terminate handler
+  }, [handleTerminateTerminal]);
 
   // --- Download File Function (no changes needed) ---
   const downloadFile = async (type) => {
@@ -448,9 +548,9 @@ const Terminal = ({
             <div className="flex gap-3">
               <button
                 onClick={handleStartTerminal}
-                disabled={!!xtermRef.current || loading}
+                disabled={terminalInstances.length > 0 || loading}
                 className={`px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 ${
-                  !!xtermRef.current || loading
+                  terminalInstances.length > 0 || loading
                     ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                     : 'bg-gradient-to-r from-green-600 to-emerald-600 text-white hover:shadow-lg hover:scale-105'
                 }`}
@@ -460,16 +560,25 @@ const Terminal = ({
               </button>
               <button
                 onClick={handleTerminateTerminal}
-                disabled={!xtermRef.current}
+                disabled={terminalInstances.length === 0}
                 className={`px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 ${
-                  !xtermRef.current
+                  terminalInstances.length === 0
                     ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                     : 'bg-gradient-to-r from-red-600 to-pink-600 text-white hover:shadow-lg hover:scale-105'
                 }`}
               >
                 <StopCircle className="w-5 h-5" />
-                Terminate Terminal
+                Terminate All
               </button>
+              {terminalInstances.length > 0 && terminalInstances.length < MAX_INSTANCES && (
+                <button
+                  onClick={createNewTerminal}
+                  className="px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:shadow-lg hover:scale-105"
+                >
+                  <Plus className="w-5 h-5" />
+                  New Terminal ({terminalInstances.length}/{MAX_INSTANCES})
+                </button>
+              )}
             </div>
             <div className="flex gap-3">
               <button
@@ -491,20 +600,95 @@ const Terminal = ({
         </div>
 
         {/* Terminal Card */}
-        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
-          <div 
-            ref={terminalRef}
-            className="h-96 bg-black rounded-xl p-4 overflow-hidden"
-          >
-            {!xtermRef.current && !loading && (
-              <div className="flex items-center justify-center h-full">
+        <div className="bg-white rounded-2xl shadow-lg mb-6">
+          {terminalInstances.length === 0 ? (
+            <div className="p-6">
+              <div className="h-96 bg-black rounded-xl p-4 flex items-center justify-center">
                 <p className="text-gray-400 text-lg">
                   Click "Launch Terminal" to start a terminal session
                 </p>
               </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <>
+              {/* Terminal Tabs */}
+              <div className="px-6 pt-6 pb-2 flex items-center gap-2 border-b border-gray-200 overflow-x-auto">
+                {terminalInstances.map((instance) => (
+                  <div
+                    key={instance.id}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-t-lg cursor-pointer transition-all ${
+                      activeTerminalId === instance.id
+                        ? 'bg-black text-white'
+                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                    }`}
+                    onClick={() => setActiveTerminalId(instance.id)}
+                  >
+                    <TerminalIcon className="w-4 h-4" />
+                    <span className="text-sm font-medium">{instance.label}</span>
+                    <span className={`text-xs px-2 py-0.5 rounded ${
+                      instance.status === 'connected'
+                        ? 'bg-green-500 text-white'
+                        : 'bg-yellow-500 text-white'
+                    }`}>
+                      {instance.status}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestCloseTerminal(instance.id);
+                      }}
+                      className="ml-2 p-1 hover:bg-red-500 rounded transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              
+              {/* Terminal Views */}
+              <div className="p-6">
+                {terminalInstances.map((instance) => (
+                  <div
+                    key={instance.id}
+                    ref={(el) => {
+                      if (el) terminalRefs.current.set(instance.id, el);
+                    }}
+                    className={`h-96 bg-black rounded-xl p-4 overflow-hidden ${
+                      activeTerminalId === instance.id ? 'block' : 'hidden'
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
         </div>
+
+        {/* Close Confirmation Modal */}
+        {showCloseConfirm && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-2xl shadow-2xl p-6 max-w-md w-full mx-4">
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Close Terminal?</h3>
+              <p className="text-gray-600 mb-6">
+                Are you sure you want to close this terminal instance? Any running processes will be terminated.
+              </p>
+              <div className="flex gap-3 justify-end">
+                <button
+                  onClick={cancelCloseTerminal}
+                  className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmCloseTerminal}
+                  className="px-4 py-2 bg-gradient-to-r from-red-600 to-pink-600 text-white rounded-lg hover:shadow-lg transition-all"
+                >
+                  Close Terminal
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
 
         {/* Back Button */}
         <button

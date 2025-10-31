@@ -419,10 +419,86 @@ const recreateContainer = async (session) => {
   }
 };
 
+// Create a new terminal instance (exec) in an existing container
+const createTerminalInstance = async (containerId) => {
+  try {
+    console.log(`[Docker] Creating new terminal instance in container ${containerId}`);
+    const container = docker.getContainer(containerId);
+    
+    // Check if container is running
+    const containerInfo = await container.inspect();
+    if (!containerInfo.State.Running) {
+      throw new Error('Container is not running');
+    }
+    
+    // Create exec instance with bash shell
+    const exec = await container.exec({
+      Cmd: ['/bin/bash'],
+      AttachStdin: true,
+      AttachStdout: true,
+      AttachStderr: true,
+      Tty: true,
+      Env: ['TERM=xterm-256color', 'COLORTERM=truecolor']
+    });
+    
+    console.log(`[Docker] Terminal instance created with exec ID: ${exec.id}`);
+    return exec;
+  } catch (error) {
+    console.error(`[Docker] Failed to create terminal instance:`, error);
+    throw new Error(`Failed to create terminal instance: ${error.message}`);
+  }
+};
+
+// Start an exec instance and return the stream
+const startTerminalInstance = async (exec) => {
+  try {
+    console.log(`[Docker] Starting exec instance ${exec.id}`);
+    const stream = await exec.start({
+      hijack: true,
+      stdin: true,
+      Tty: true
+    });
+    
+    // Resume the stream to start receiving data
+    stream.resume();
+    
+    console.log(`[Docker] Exec instance ${exec.id} started successfully`);
+    return stream;
+  } catch (error) {
+    console.error(`[Docker] Failed to start exec instance:`, error);
+    throw new Error(`Failed to start exec instance: ${error.message}`);
+  }
+};
+
+// Inspect exec instance to get process info
+const inspectExecInstance = async (execId) => {
+  try {
+    const exec = docker.getExec(execId);
+    const info = await exec.inspect();
+    return {
+      running: info.Running,
+      exitCode: info.ExitCode,
+      pid: info.Pid
+    };
+  } catch (error) {
+    console.error(`[Docker] Failed to inspect exec instance:`, error);
+    return null;
+  }
+};
+
+// Get the Docker client instance
+const getDockerClient = () => {
+  return docker;
+};
+
 module.exports = {
   startContainer,
   terminateContainer,
   getContainer,
   extractProjectZip,
   checkDockerRunning,
+  createTerminalInstance,
+  startTerminalInstance,
+  inspectExecInstance,
+  getDockerClient,
 };

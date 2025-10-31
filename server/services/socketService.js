@@ -4,28 +4,32 @@ const dockerService = require("./dockerService");
 const TerminalSession = require("../models/TerminalSession");
 const User = require("../models/User");
 
-// Map to store active socket connections
-const activeSessions = new Map();
+// Map to store active terminal instances - NOW KEYED BY instanceId instead of sessionId
+// Structure: instanceId -> { socket, stream, container, sessionId, execId, instanceId }
+const activeInstances = new Map();
 
-// --- Helper Function for Cleanup ---
-const cleanupSessionResources = (sessionId, reason) => {
-    const sessionData = activeSessions.get(sessionId);
-    if (sessionData) {
-        const { stream, setupInstanceId } = sessionData;
-        console.log(`[Terminal ${sessionId} / ${setupInstanceId}] Cleaning up resources. Reason: ${reason}`);
+// Max terminal instances per session
+const MAX_INSTANCES_PER_SESSION = 5;
+
+// --- Helper Function for Cleanup (Updated for instances) ---
+const cleanupInstanceResources = (instanceId, reason) => {
+    const instanceData = activeInstances.get(instanceId);
+    if (instanceData) {
+        const { stream, sessionId } = instanceData;
+        console.log(`[Terminal Instance ${instanceId} / Session ${sessionId}] Cleaning up resources. Reason: ${reason}`);
         if (stream) {
             try {
                 stream.removeAllListeners(); // Explicitly remove listeners
                 stream.end();
-                console.log(`[Terminal ${sessionId} / ${setupInstanceId}] Stream ended and listeners removed.`);
+                console.log(`[Terminal Instance ${instanceId}] Stream ended and listeners removed.`);
             } catch (error) {
-                console.error(`[Terminal ${sessionId} / ${setupInstanceId}] Error ending stream during cleanup:`, error);
+                console.error(`[Terminal Instance ${instanceId}] Error ending stream during cleanup:`, error);
             }
         }
-        activeSessions.delete(sessionId);
-        console.log(`[Terminal ${sessionId} / ${setupInstanceId}] Session removed from activeSessions.`);
+        activeInstances.delete(instanceId);
+        console.log(`[Terminal Instance ${instanceId}] Removed from activeInstances.`);
     } else {
-        console.log(`[Terminal ${sessionId}] Cleanup requested, but session not found in activeSessions. Reason: ${reason}`);
+        console.log(`[Terminal Instance ${instanceId}] Cleanup requested, but instance not found. Reason: ${reason}`);
     }
 };
 
@@ -136,8 +140,10 @@ const setupSocketServer = (io) => {
   terminal.on("connection", async (socket) => {
     const connectionTimestamp = new Date().toISOString();
     const sessionId = socket.handshake.query.sessionId;
+    const instanceId = socket.handshake.query.instanceId || uuidv4();
+    
     console.log(
-      `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} connected for session ${sessionId} with user:`,
+      `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} connected for session ${sessionId}, instance ${instanceId} with user:`,
       socket.user._id
     );
 
@@ -150,37 +156,13 @@ const setupSocketServer = (io) => {
       return;
     }
 
-    // --- Check if another socket is already actively managing this session ---
-    const existingSessionData = activeSessions.get(sessionId);
-    if (
-      existingSessionData &&
-      existingSessionData.socket &&
-      existingSessionData.socket.id !== socket.id
-    ) {
-      // If a different socket is already attached and has a stream or is setting up
-      if (existingSessionData.stream || existingSessionData.setupInProgress) {
-        console.warn(
-          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Session ${sessionId} is already actively managed by socket ${existingSessionData.socket.id}. Disconnecting new socket.`
-        );
-        socket.emit("error", { message: "Session already active elsewhere." });
-        socket.disconnect();
-        return;
-      } else {
-        console.warn(
-          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Session ${sessionId} exists in map but seems inactive (no stream/setupInProgress). Attempting to take over.`
-        );
-        // Allow this new socket to proceed and potentially overwrite the old entry.
-      }
-    }
-    // --- End Check ---
-
     try {
-      // Verify session in DB (keep this check)
+      // Verify session in DB
       console.log(
         `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Looking up session ${sessionId} in DB.`
       );
       const session = await TerminalSession.findById(sessionId);
-      // ... (DB session checks for existence, status, ownership - keep these as they are) ...
+      
       if (!session) {
         console.log(
           `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Session ${sessionId} not found in DB`
@@ -211,175 +193,212 @@ const setupSocketServer = (io) => {
         return;
       }
       
+      // Check instance limit for this session
+      const activeInstanceCount = session.getActiveInstancesCount();
+      if (activeInstanceCount >= MAX_INSTANCES_PER_SESSION) {
+        console.log(
+          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Max instances (${MAX_INSTANCES_PER_SESSION}) reached for session ${sessionId}`
+        );
+        socket.emit("error", { 
+          message: `Maximum of ${MAX_INSTANCES_PER_SESSION} terminal instances reached`,
+          code: 'MAX_INSTANCES_REACHED'
+        });
+        socket.disconnect();
+        return;
+      }
+      
       console.log(
-        `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - User ${socket.user._id} (${socket.user.role}) authorized for session ${sessionId}`
+        `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - User ${socket.user._id} (${socket.user.role}) authorized for session ${sessionId}, instance ${instanceId}`
       );
 
-      // --- Call Setup Function ---
-      // Pass the unique ID for logging this specific setup attempt
-      const setupInstanceId = uuidv4().substring(0, 8);
-      await setupTerminalSession(socket, sessionId, setupInstanceId);
+      // Setup terminal instance
+      await setupTerminalInstance(socket, session, instanceId);
 
-      // --- Robust Disconnect Handler ---
+      // Handle instance disconnection
       socket.on("disconnect", async (reason) => {
         const disconnectTimestamp = new Date().toISOString();
         console.log(
-          `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected. Session: ${sessionId}. Reason: ${reason}`
+          `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected. Instance: ${instanceId}. Reason: ${reason}`
         );
-        // Only cleanup if THIS socket was the one managing the session
-        const currentSessionData = activeSessions.get(sessionId);
-        if (
-          currentSessionData &&
-          currentSessionData.socket &&
-          currentSessionData.socket.id === socket.id
-        ) {
-          cleanupSessionResources(
-            sessionId,
-            `Socket ${socket.id} disconnected`
-          );
+        
+        const instanceData = activeInstances.get(instanceId);
+        if (instanceData && instanceData.socket && instanceData.socket.id === socket.id) {
+          cleanupInstanceResources(instanceId, `Socket ${socket.id} disconnected`);
           
-          // Mark session as terminated in database to prevent duplicate termination attempts
+          // Update instance status in database
           try {
             const session = await TerminalSession.findById(sessionId);
-            if (session && session.status !== 'terminated') {
-              session.status = 'terminated';
-              session.endTime = new Date();
-              await session.save();
-              console.log(`[Terminal Disconnect @ ${disconnectTimestamp}] Session ${sessionId} marked as terminated in DB.`);
+            if (session) {
+              await session.closeInstance(instanceId);
+              console.log(`[Terminal Disconnect @ ${disconnectTimestamp}] Instance ${instanceId} marked as closed in DB.`);
+              
+              // If no active instances remain, mark session as terminated
+              if (session.getActiveInstancesCount() === 0) {
+                session.status = 'terminated';
+                session.endTime = new Date();
+                await session.save();
+                console.log(`[Terminal Disconnect @ ${disconnectTimestamp}] Session ${sessionId} marked as terminated (no active instances).`);
+              }
             }
           } catch (dbError) {
-            console.error(`[Terminal Disconnect @ ${disconnectTimestamp}] Error updating session ${sessionId}:`, dbError);
+            console.error(`[Terminal Disconnect @ ${disconnectTimestamp}] Error updating instance ${instanceId}:`, dbError);
           }
-        } else if (currentSessionData) {
-          console.log(
-            `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected, but session ${sessionId} is managed by socket ${currentSessionData.socket?.id}. No cleanup by this socket.`
-          );
         } else {
           console.log(
-            `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected, session ${sessionId} not found in activeSessions. No cleanup needed.`
+            `[Terminal Disconnect @ ${disconnectTimestamp}] Socket ${socket.id} disconnected, instance ${instanceId} not found or managed by different socket. No cleanup needed.`
           );
+        }
+      });
+      
+      // Handle explicit close-instance request
+      socket.on("close-instance", async (callback) => {
+        const closeTimestamp = new Date().toISOString();
+        console.log(
+          `[Terminal Close @ ${closeTimestamp}] Socket ${socket.id} requesting to close instance ${instanceId}`
+        );
+        
+        try {
+          const instanceData = activeInstances.get(instanceId);
+          if (instanceData && instanceData.socket && instanceData.socket.id === socket.id) {
+            cleanupInstanceResources(instanceId, `User requested close`);
+            
+            // Update instance status in database
+            const session = await TerminalSession.findById(sessionId);
+            if (session) {
+              await session.closeInstance(instanceId);
+              console.log(`[Terminal Close @ ${closeTimestamp}] Instance ${instanceId} closed successfully.`);
+              
+              // If no active instances remain, mark session as terminated
+              if (session.getActiveInstancesCount() === 0) {
+                session.status = 'terminated';
+                session.endTime = new Date();
+                await session.save();
+                console.log(`[Terminal Close @ ${closeTimestamp}] Session ${sessionId} terminated (no active instances).`);
+              }
+            }
+            
+            if (callback) callback({ success: true });
+          } else {
+            console.warn(`[Terminal Close @ ${closeTimestamp}] Instance ${instanceId} not found or unauthorized.`);
+            if (callback) callback({ success: false, message: 'Instance not found or unauthorized' });
+          }
+        } catch (error) {
+          console.error(`[Terminal Close @ ${closeTimestamp}] Error closing instance ${instanceId}:`, error);
+          if (callback) callback({ success: false, message: error.message });
         }
       });
     } catch (error) {
       console.error(
-        `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Error during connection/setup initiation for session ${sessionId}:`,
+        `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Error during connection/setup initiation for instance ${instanceId}:`,
         error
       );
       socket.emit("error", {
-        message: "Failed to initiate terminal session connection",
+        message: "Failed to initiate terminal instance connection",
       });
-      socket.disconnect(); // Ensure disconnect on error
+      socket.disconnect();
       // Attempt cleanup just in case something was partially added
-      cleanupSessionResources(
-        sessionId,
+      cleanupInstanceResources(
+        instanceId,
         `Error during connection for socket ${socket.id}`
       );
     }
   });
 };
 
-// Set up terminal session with Docker container
-const setupTerminalSession = async (socket, sessionId, setupInstanceId) => {
+// Set up terminal instance with Docker exec
+const setupTerminalInstance = async (socket, session, instanceId) => {
   const timestamp = new Date().toISOString();
+  const sessionId = session._id.toString();
 
-  // --- STRONGER GUARD ---
-  // Check map right before attempting to modify it
-  const existingSession = activeSessions.get(sessionId);
-  if (existingSession) {
-    // If setup is in progress OR completed (stream exists) by ANY instance, abort.
-    if (existingSession.setupInProgress || existingSession.stream) {
+  // Check if this instance is already being set up
+  const existingInstance = activeInstances.get(instanceId);
+  if (existingInstance) {
+    if (existingInstance.setupInProgress || existingInstance.stream) {
       console.warn(
-        `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Setup aborted: Session setup already completed or in progress (by instance ${existingSession.setupInstanceId}).`
+        `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Setup aborted: Instance setup already completed or in progress.`
       );
       return;
     }
     console.warn(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Found stale session entry. Overwriting.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Found stale instance entry. Overwriting.`
     );
   }
-  // --- END GUARD ---
 
-  // Place placeholder, mark as IN PROGRESS with unique ID and the current socket
+  // Place placeholder, mark as IN PROGRESS
   console.log(
-    `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Placing setup placeholder.`
+    `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Placing instance setup placeholder.`
   );
-  activeSessions.set(sessionId, {
+  activeInstances.set(instanceId, {
     socket: socket,
-    container: null,
+    sessionId: sessionId,
+    containerId: session.containerId,
+    execId: null,
     stream: null,
     setupInProgress: true,
-    setupInstanceId: setupInstanceId,
   });
 
   try {
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Getting container...`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Creating exec instance in container ${session.containerId}...`
     );
-    const container = await dockerService.getContainer(sessionId);
+    const exec = await dockerService.createTerminalInstance(session.containerId);
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Got container.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Exec instance created: ${exec.id}`
     );
 
-    // --- Double check guard *after* getting container (long async step) ---
-    const currentSessionState = activeSessions.get(sessionId);
-    if (
-      !currentSessionState ||
-      currentSessionState.setupInstanceId !== setupInstanceId ||
-      !currentSessionState.setupInProgress
-    ) {
+    // Double check guard after async operation
+    const currentInstanceState = activeInstances.get(instanceId);
+    if (!currentInstanceState || !currentInstanceState.setupInProgress) {
       console.warn(
-        `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Setup aborted after getting container: State changed or another instance took over.`
+        `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Setup aborted after creating exec: State changed.`
       );
-      // Don't delete from activeSessions here, the other instance is managing it.
       return;
     }
-    // --- End double check ---
 
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Attaching to container stream...`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Starting exec instance...`
     );
-    const stream = await container.attach({
-      stream: true,
-      stdin: true,
-      stdout: true,
-      stderr: true,
-      hijack: true,
-    });
+    const stream = await dockerService.startTerminalInstance(exec);
     stream.resume();
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Stream attached successfully.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Exec stream started successfully.`
     );
 
-    // --- Update activeSessions: Set stream, container, mark setup COMPLETE ---
-    // Use functional update to avoid race conditions if map is modified elsewhere (less likely here)
-    activeSessions.set(sessionId, {
-      ...currentSessionState,
-      container: container,
+    // Update activeInstances: Set stream, execId, mark setup COMPLETE
+    activeInstances.set(instanceId, {
+      ...currentInstanceState,
+      execId: exec.id,
       stream: stream,
       setupInProgress: false,
     });
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Updated activeSessions, setup complete.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Updated activeInstances, setup complete.`
+    );
+
+    // Add instance to database
+    await session.addInstance(instanceId, socket.id);
+    await session.save();
+    console.log(
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Instance registered in database.`
     );
 
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Disabling container TTY echo.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Disabling TTY echo.`
     );
     stream.write("stty -echo\n");
 
-    // --- Stream Event Listeners ---
+    // Stream Event Listeners
     stream.on("data", (chunk) => {
       const listenerTimestamp = new Date().toISOString();
-      const currentSession = activeSessions.get(sessionId); // Check current state
-      // Check if session exists AND if the stream in the map is THIS stream
-      if (!currentSession || currentSession.stream !== stream) {
+      const currentInstance = activeInstances.get(instanceId);
+      if (!currentInstance || currentInstance.stream !== stream) {
         console.warn(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${listenerTimestamp}] Received stream data but session inactive or stream mismatch. Current stream in map belongs to instance ${currentSession?.setupInstanceId}. Ignoring.`
+          `[Terminal ${sessionId} / ${instanceId} @ ${listenerTimestamp}] Received stream data but instance inactive or stream mismatch. Ignoring.`
         );
         return;
       }
       console.log(
-        `[Terminal ${sessionId} / ${setupInstanceId} @ ${listenerTimestamp}] Received data (${
+        `[Terminal ${sessionId} / ${instanceId} @ ${listenerTimestamp}] Received data (${
           chunk.toString().length
         } bytes). Emitting to client ${socket.id}.`
       );
@@ -389,62 +408,59 @@ const setupTerminalSession = async (socket, sessionId, setupInstanceId) => {
     stream.on("end", () => {
       const listenerTimestamp = new Date().toISOString();
       console.log(
-        `[Terminal ${sessionId} / ${setupInstanceId} @ ${listenerTimestamp}] Container stream ended.`
+        `[Terminal ${sessionId} / ${instanceId} @ ${listenerTimestamp}] Exec stream ended.`
       );
-      // Cleanup initiated by stream ending
-      cleanupSessionResources(
-        sessionId,
-        `Stream ended for instance ${setupInstanceId}`
+      cleanupInstanceResources(
+        instanceId,
+        `Stream ended`
       );
-      socket.emit("terminated", { message: "Terminal session ended" });
+      socket.emit("terminated", { message: "Terminal instance ended" });
     });
 
     stream.on("error", (error) => {
       const listenerTimestamp = new Date().toISOString();
       console.error(
-        `[Terminal ${sessionId} / ${setupInstanceId} @ ${listenerTimestamp}] Stream error:`,
+        `[Terminal ${sessionId} / ${instanceId} @ ${listenerTimestamp}] Stream error:`,
         error
       );
-      // Cleanup initiated by stream error
-      cleanupSessionResources(
-        sessionId,
-        `Stream error for instance ${setupInstanceId}: ${error.message}`
+      cleanupInstanceResources(
+        instanceId,
+        `Stream error: ${error.message}`
       );
       socket.emit("error", {
         message: "Terminal connection error: " + error.message,
       });
     });
 
-    // --- Socket Event Listeners (Input, Resize) ---
-    // (These are specific to the socket, so less prone to duplication issues if guard works)
+    // Socket Event Listeners (Input, Resize)
     let lineBuffer = "";
     socket.on("terminal-input", (data) => {
       const inputTimestamp = new Date().toISOString();
-      const currentInputSession = activeSessions.get(sessionId); // Check state before writing
+      const currentInstance = activeInstances.get(instanceId);
       if (
-        !currentInputSession ||
-        !currentInputSession.stream ||
-        currentInputSession.socket.id !== socket.id
+        !currentInstance ||
+        !currentInstance.stream ||
+        currentInstance.socket.id !== socket.id
       ) {
         console.warn(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${inputTimestamp}] Input received but session/stream inactive or socket mismatch. Ignoring.`
+          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Input received but instance/stream inactive or socket mismatch. Ignoring.`
         );
         return;
       }
-      const { stream: sessionStream } = currentInputSession;
-      // ... (rest of input logic) ...
+      const { stream: instanceStream } = currentInstance;
+      
       if (data === "\x7F") {
         console.log(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${inputTimestamp}] Received Backspace. Sending.`
+          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Received Backspace. Sending.`
         );
-        sessionStream.write(data);
+        instanceStream.write(data);
         lineBuffer = lineBuffer.slice(0, -1);
         return;
       } else if (data.charCodeAt(0) < 32 && data !== "\n" && data !== "\r") {
         console.log(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${inputTimestamp}] Received Control Char. Sending.`
+          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Received Control Char. Sending.`
         );
-        sessionStream.write(data);
+        instanceStream.write(data);
         return;
       }
       lineBuffer += data;
@@ -461,40 +477,43 @@ const setupTerminalSession = async (socket, sessionId, setupInstanceId) => {
         lineBuffer = lineBuffer.substring(nextCharIndex);
         commandToSend += "\n";
         console.log(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${inputTimestamp}] Sending command: "${commandToSend.replace(
+          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Sending command: "${commandToSend.replace(
             /\n/g,
             "\\n"
           )}"`
         );
-        sessionStream.write(commandToSend);
+        instanceStream.write(commandToSend);
         if (lineBuffer.length === 0) break;
       }
     });
 
     socket.on("resize", async (data) => {
       const resizeTimestamp = new Date().toISOString();
-      const currentResizeSession = activeSessions.get(sessionId);
+      const currentInstance = activeInstances.get(instanceId);
       if (
-        !currentResizeSession ||
-        !currentResizeSession.container ||
-        currentResizeSession.socket.id !== socket.id
+        !currentInstance ||
+        !currentInstance.execId ||
+        currentInstance.socket.id !== socket.id
       ) {
         console.warn(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${resizeTimestamp}] Resize received but session/container inactive or socket mismatch. Ignoring.`
+          `[Terminal ${sessionId} / ${instanceId} @ ${resizeTimestamp}] Resize received but instance inactive or socket mismatch. Ignoring.`
         );
         return;
       }
       try {
         console.log(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${resizeTimestamp}] Resizing container to ${data.cols}x${data.rows}`
+          `[Terminal ${sessionId} / ${instanceId} @ ${resizeTimestamp}] Resizing exec instance to ${data.cols}x${data.rows}`
         );
-        await currentResizeSession.container.resize({
+        // Exec instances handle resize differently - send SIGWINCH signal
+        const docker = dockerService.getDockerClient();
+        const exec = docker.getExec(currentInstance.execId);
+        await exec.resize({
           h: data.rows,
           w: data.cols,
         });
       } catch (error) {
         console.error(
-          `[Terminal ${sessionId} / ${setupInstanceId} @ ${resizeTimestamp}] Resize error:`,
+          `[Terminal ${sessionId} / ${instanceId} @ ${resizeTimestamp}] Resize error:`,
           error
         );
         socket.emit("error", {
@@ -503,28 +522,28 @@ const setupTerminalSession = async (socket, sessionId, setupInstanceId) => {
       }
     });
 
-    // --- Final Setup Steps ---
+    // Final Setup Steps
     console.log(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${timestamp}] Setup function completed successfully.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Setup function completed successfully.`
     );
     socket.emit("connected", {
-      message: "Terminal session connected successfully",
+      message: "Terminal instance connected successfully",
+      instanceId: instanceId,
+      sessionId: sessionId,
     });
   } catch (error) {
     const errorTimestamp = new Date().toISOString();
     console.error(
-      `[Terminal ${sessionId} / ${setupInstanceId} @ ${errorTimestamp}] Setup error:`,
+      `[Terminal ${sessionId} / ${instanceId} @ ${errorTimestamp}] Setup error:`,
       error
     );
-    // Cleanup initiated by setup error
-    cleanupSessionResources(
-      sessionId,
-      `Setup error for instance ${setupInstanceId}: ${error.message}`
+    cleanupInstanceResources(
+      instanceId,
+      `Setup error: ${error.message}`
     );
     socket.emit("error", {
-      message: "Failed to connect to terminal session: " + error.message,
+      message: "Failed to connect to terminal instance: " + error.message,
     });
-    // socket.disconnect(); // Disconnect is handled by the caller in terminal.on('connection')
   }
 };
 
