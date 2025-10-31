@@ -155,4 +155,41 @@ router.get('/terminal/sessions', protect, async (req, res) => {
   }
 });
 
+// @desc    Get container port mappings for student
+// @route   GET /api/student/terminal/:sessionId/ports
+// @access  Private (Student - own sessions only)
+router.get('/terminal/:sessionId/ports', protect, async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { getContainerPorts } = require('../services/dockerService');
+    
+    // Find session and verify ownership
+    const session = await TerminalSession.findOne({
+      _id: sessionId,
+      student: req.user.id
+    });
+    
+    if (!session) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Terminal session not found or access denied' 
+      });
+    }
+    
+    // Get port mappings
+    const ports = await getContainerPorts(session.containerId);
+    
+    res.json({
+      success: true,
+      data: { ports }
+    });
+  } catch (error) {
+    console.error('[Student Routes] Error getting container ports:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Failed to get container ports' 
+    });
+  }
+});
+
 module.exports = router;

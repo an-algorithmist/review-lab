@@ -95,13 +95,14 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const xtermRefs = useRef(new Map());
   const fitAddonRefs = useRef(new Map());
   const socketRefs = useRef(new Map());
-  const inputBuffers = useRef(new Map());
   
   const MAX_TERMINAL_INSTANCES = 5;
   
   // Preview states
   const [previewUrl, setPreviewUrl] = useState('');
-  const [previewPort] = useState(3000);
+  const [previewPort, setPreviewPort] = useState('5173');
+  const [containerPorts, setContainerPorts] = useState({});
+  const [loadingPorts, setLoadingPorts] = useState(false);
   const iframeRef = useRef(null);
 
   // AI Chat states
@@ -219,7 +220,6 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     
     // Clear other refs
     fitAddonRefs.current.delete(instanceId);
-    inputBuffers.current.delete(instanceId);
     terminalRefs.current.delete(instanceId);
     
     // Remove from state
@@ -279,7 +279,6 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       // Store refs
       xtermRefs.current.set(instanceId, term);
       fitAddonRefs.current.set(instanceId, fitAddon);
-      inputBuffers.current.set(instanceId, "");
 
       term.writeln('\x1b[36mConnecting to terminal session...\x1b[0m');
 
@@ -315,6 +314,8 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       });
 
       socket.on('output', (data) => {
+        const timestamp = new Date().toLocaleTimeString();
+        console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Received output: ${data.length} bytes`);
         const xterm = xtermRefs.current.get(instanceId);
         if (xterm) {
           try {
@@ -350,8 +351,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         );
       });
 
-      // Handle terminal input
-      let instanceBuffer = "";
+      // Handle terminal input - with client-side echo for immediate feedback
       term.onData((data) => {
         if (!socket || !socket.connected) {
           console.warn(`[IDE Terminal Input] Instance ${instanceId} - socket not connected`);
@@ -359,28 +359,29 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         }
 
         const code = data.charCodeAt(0);
+        const timestamp = new Date().toLocaleTimeString();
 
+        // Handle special keys
         if (data === "\r") {
-          // Enter key
-          socket.emit('terminal-input', instanceBuffer + "\n");
-          instanceBuffer = "";
+          // Enter key - send newline and move cursor
+          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Enter pressed, sending newline`);
+          term.write("\r\n");
+          socket.emit('terminal-input', "\n");
         } else if (data === "\x7F") {
-          // Backspace
-          if (instanceBuffer.length > 0) {
-            instanceBuffer = instanceBuffer.slice(0, -1);
-            socket.emit('terminal-input', data);
-          }
+          // Backspace - delete character visually and send to server
+          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Backspace pressed`);
+          term.write("\b \b");
+          socket.emit('terminal-input', data);
         } else if (code < 32) {
-          // Control characters
+          // Control characters (Ctrl+C, Ctrl+D, etc.) - send directly
+          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Control char (code: ${code})`);
           socket.emit('terminal-input', data);
         } else {
-          // Printable characters
-          instanceBuffer += data;
-          // Note: No local echo - let backend handle it for multi-instance
+          // Printable characters - echo locally and send to server
+          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Printable char: "${data}" (code: ${code})`);
+          term.write(data);
+          socket.emit('terminal-input', data);
         }
-        
-        // Update buffer in ref
-        inputBuffers.current.set(instanceId, instanceBuffer);
       });
 
       socketRefs.current.set(instanceId, socket);
@@ -591,6 +592,35 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     };
   }, [activeTerminalId]);
 
+  // Fetch container port mappings
+  const fetchContainerPorts = useCallback(async () => {
+    if (!terminalSessionId) return;
+    
+    setLoadingPorts(true);
+    try {
+      const endpoint = userRole === 'admin'
+        ? `/api/admin/terminal/${terminalSessionId}/ports`
+        : `/api/student/terminal/${terminalSessionId}/ports`;
+      
+      const res = await axios.get(endpoint);
+      if (res.data.success) {
+        setContainerPorts(res.data.data.ports);
+        console.log('[Preview] Container ports:', res.data.data.ports);
+      }
+    } catch (error) {
+      console.error('[Preview] Error fetching ports:', error);
+    } finally {
+      setLoadingPorts(false);
+    }
+  }, [terminalSessionId, userRole]);
+
+  // Fetch ports when terminal session is created
+  useEffect(() => {
+    if (terminalSessionId && currentTab === 2) {
+      fetchContainerPorts();
+    }
+  }, [terminalSessionId, currentTab, fetchContainerPorts]);
+
   const refreshPreview = () => {
     if (iframeRef.current) {
       const currentSrc = iframeRef.current.src;
@@ -598,6 +628,20 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       toast.success('Preview refreshed');
     }
   };
+
+  // Build preview URL from selected port
+  const buildPreviewUrl = useCallback(() => {
+    if (previewUrl) return previewUrl;
+    
+    // Check if we have a mapped port for the selected container port
+    const hostPort = containerPorts[previewPort];
+    if (hostPort) {
+      return `http://localhost:${hostPort}`;
+    }
+    
+    // Fallback to direct port (may not work if not mapped)
+    return `http://localhost:${previewPort}`;
+  }, [previewUrl, previewPort, containerPorts]);
 
   const handleCloseIDE = () => {
     // Check if there are unsaved changes
@@ -1101,19 +1145,63 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 backdropFilter: 'blur(20px)',
                 borderBottom: '1px solid rgba(0, 0, 0, 0.1)'
               }}>
+                <span className="text-xs font-medium" style={{ color: '#6b7280' }}>Port:</span>
+                <select
+                  value={previewPort}
+                  onChange={(e) => {
+                    setPreviewPort(e.target.value);
+                    setPreviewUrl(''); // Clear custom URL when port changes
+                  }}
+                  className="px-2 py-1 text-xs rounded focus:outline-none"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.8)',
+                    border: '1px solid rgba(0, 0, 0, 0.1)',
+                    color: '#000'
+                  }}
+                >
+                  <option value="5173">Vite (5173)</option>
+                  <option value="5174">Vite Alt (5174)</option>
+                  <option value="3000">React/Next (3000)</option>
+                  <option value="3001">Express (3001)</option>
+                  <option value="4200">Angular (4200)</option>
+                  <option value="5000">Flask (5000)</option>
+                  <option value="8000">Django (8000)</option>
+                  <option value="8080">Spring Boot (8080)</option>
+                  <option value="8081">Alt Server (8081)</option>
+                  <option value="9000">Other (9000)</option>
+                </select>
+                
                 <span className="text-xs font-medium" style={{ color: '#6b7280' }}>URL:</span>
                 <input
                   type="text"
                   className="flex-1 px-2 py-1 text-xs rounded focus:outline-none"
-                  value={previewUrl || `http://localhost:${previewPort}`}
+                  value={previewUrl || buildPreviewUrl()}
                   onChange={(e) => setPreviewUrl(e.target.value)}
-                  placeholder="http://localhost:3000"
+                  placeholder="Auto-detected or enter custom URL"
                   style={{
                     background: 'rgba(255, 255, 255, 0.8)',
                     border: '1px solid rgba(0, 0, 0, 0.1)',
                     color: '#000'
                   }}
                 />
+                
+                <button
+                  onClick={fetchContainerPorts}
+                  disabled={!terminalSessionId || loadingPorts}
+                  className="p-1 rounded transition-all disabled:opacity-50"
+                  title="Detect Ports"
+                  style={{
+                    background: 'rgba(34, 197, 94, 0.1)',
+                    color: '#22c55e'
+                  }}
+                >
+                  {loadingPorts ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4" />
+                  )}
+                </button>
+                
                 <button
                   onClick={refreshPreview}
                   className="p-1 rounded transition-all"
@@ -1129,18 +1217,25 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
               {/* Preview Content */}
               <div className="flex-1 relative bg-white">
-                {previewUrl ? (
+                {(previewUrl || buildPreviewUrl()) ? (
                   <iframe
                     ref={iframeRef}
-                    src={previewUrl}
+                    src={previewUrl || buildPreviewUrl()}
                     className="absolute inset-0 w-full h-full border-0"
                     title="Live Preview"
+                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals"
                   />
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: 'rgba(249, 250, 251, 0.95)' }}>
                     <Eye className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
                     <h3 className="text-lg font-medium mb-2" style={{ color: '#4b5563' }}>No Preview Available</h3>
-                    <p className="text-sm mb-4" style={{ color: '#6b7280' }}>Start your development server first</p>
+                    <p className="text-sm mb-4" style={{ color: '#6b7280' }}>Start your development server in the terminal</p>
+                    <div className="text-xs mb-4 px-4 py-2 rounded" style={{ background: 'rgba(102, 126, 234, 0.1)', color: '#667eea' }}>
+                      <p className="mb-1">Example commands:</p>
+                      <code className="block">npm run dev</code>
+                      <code className="block">npm start</code>
+                      <code className="block">python -m http.server 8000</code>
+                    </div>
                     <button
                       onClick={() => setCurrentTab(1)}
                       className="px-4 py-2 rounded-lg transition-all flex items-center gap-2"
@@ -1152,6 +1247,11 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                       <TerminalIcon className="w-4 h-4" />
                       Go to Terminal
                     </button>
+                    <p className="text-xs mt-4" style={{ color: '#9ca3af' }}>
+                      {containerPorts[previewPort] 
+                        ? `Port ${previewPort} → localhost:${containerPorts[previewPort]}`
+                        : 'Waiting for server...'}
+                    </p>
                   </div>
                 )}
               </div>

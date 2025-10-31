@@ -158,7 +158,11 @@ RUN useradd -m -s /bin/bash devuser && \
     chown -R devuser:devuser /app
 
 # Expose common development ports
-EXPOSE 3000 3001 4200 5000 8000 8080 9000
+# React (3000), Next.js (3000), Express (3001, 5000, 8000, 8080)
+# Angular (4200), Vue CLI (8080), Vite (5173, 5174)
+# Python Flask (5000), Django (8000), FastAPI (8000)
+# Spring Boot (8080, 9000), Other (3001, 8081, 9000)
+EXPOSE 3000 3001 4200 5000 5173 5174 8000 8080 8081 9000
 
 # Default command
 CMD ["/bin/bash"]

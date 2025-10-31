@@ -211,6 +211,31 @@ const startContainer = async (projectId, userId, userRole = 'admin') => {
         CpusetCpus: "0", // Use only first CPU core
         NetworkMode: "bridge",
         SecurityOpt: ["no-new-privileges:true"],
+        // Map container ports to host ports for preview
+        PortBindings: {
+          "3000/tcp": [{ HostPort: "0" }],  // React, Next.js
+          "3001/tcp": [{ HostPort: "0" }],  // Express
+          "4200/tcp": [{ HostPort: "0" }],  // Angular
+          "5000/tcp": [{ HostPort: "0" }],  // Flask, Express
+          "5173/tcp": [{ HostPort: "0" }],  // Vite
+          "5174/tcp": [{ HostPort: "0" }],  // Vite (alternative)
+          "8000/tcp": [{ HostPort: "0" }],  // Django, FastAPI
+          "8080/tcp": [{ HostPort: "0" }],  // Spring Boot, Tomcat
+          "8081/tcp": [{ HostPort: "0" }],  // Alternative port
+          "9000/tcp": [{ HostPort: "0" }],  // Other services
+        }
+      },
+      ExposedPorts: {
+        "3000/tcp": {},
+        "3001/tcp": {},
+        "4200/tcp": {},
+        "5000/tcp": {},
+        "5173/tcp": {},
+        "5174/tcp": {},
+        "8000/tcp": {},
+        "8080/tcp": {},
+        "8081/tcp": {},
+        "9000/tcp": {},
       },
       WorkingDir: "/app",
       Cmd: ["/bin/sh"],
@@ -491,6 +516,32 @@ const getDockerClient = () => {
   return docker;
 };
 
+// Get container port mappings
+const getContainerPorts = async (containerId) => {
+  try {
+    const container = docker.getContainer(containerId);
+    const info = await container.inspect();
+    
+    // Extract port mappings
+    const portMappings = {};
+    if (info.NetworkSettings && info.NetworkSettings.Ports) {
+      Object.keys(info.NetworkSettings.Ports).forEach(containerPort => {
+        const hostBindings = info.NetworkSettings.Ports[containerPort];
+        if (hostBindings && hostBindings.length > 0) {
+          const internalPort = containerPort.split('/')[0];
+          const hostPort = hostBindings[0].HostPort;
+          portMappings[internalPort] = hostPort;
+        }
+      });
+    }
+    
+    return portMappings;
+  } catch (error) {
+    console.error('[Docker] Failed to get container ports:', error);
+    return {};
+  }
+};
+
 module.exports = {
   startContainer,
   terminateContainer,
@@ -501,4 +552,5 @@ module.exports = {
   startTerminalInstance,
   inspectExecInstance,
   getDockerClient,
+  getContainerPorts,
 };
