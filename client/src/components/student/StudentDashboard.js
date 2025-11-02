@@ -54,25 +54,21 @@ const StudentDashboard = ({
   return (
     <div className="min-h-screen bg-black py-8 px-4" style={{ position: 'relative' }}>
       {/* Gradient Orbs */}
-      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-full blur-[120px] opacity-20"></div>
-      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#764ba2] to-[#667eea] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#741AB0] to-[#FF66D9] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#FF66D9] to-[#741AB0] rounded-full blur-[120px] opacity-20"></div>
       
       <div className="max-w-7xl mx-auto" style={{ position: 'relative', zIndex: 1 }}>
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-4xl font-bold mb-2 bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent" style={{ letterSpacing: '-0.02em' }}>
+            <h1 className="text-4xl font-bold mb-2 bg-white bg-clip-text text-transparent" style={{ letterSpacing: '-0.02em' }}>
               My Projects
             </h1>
             <p className="text-[#a1a1a6]" style={{ letterSpacing: '-0.02em' }}>Submit and manage your projects on Review Lab</p>
           </div>
           <RouterLink
             to="/student/projects/add"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold hover:shadow-xl transform hover:scale-105 transition-all duration-300"
-            style={{
-              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-              color: '#f5f5f7'
-            }}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-b from-[#0A0A40] via-[#741AB0] to-[#FF66D9] text-white font-medium shadow-lg hover:shadow-[0_20px_40px_rgba(116,26,176,0.4)] transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
           >
             <Plus className="w-5 h-5" />
             Submit New Project
@@ -135,18 +131,14 @@ const StudentDashboard = ({
               boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
             }}
           >
-            <div className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6" style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
+            <div className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6 bg-[#8B2FC9]">
               <Plus className="w-10 h-10 text-white" />
             </div>
             <h2 className="text-2xl font-bold text-[#f5f5f7] mb-2" style={{ letterSpacing: '-0.02em' }}>No projects found</h2>
             <p className="text-[#a1a1a6] mb-6">Start by adding your first project</p>
             <RouterLink
               to="/student/projects/add"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold hover:shadow-xl transform hover:scale-105 transition-all duration-300"
-              style={{
-                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                color: '#f5f5f7'
-              }}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold transition-all duration-200 hover:bg-[#741AB0] active:scale-95 bg-[#8B2FC9] text-white shadow-lg"
             >
               <Plus className="w-5 h-5" />
               Add Project
@@ -222,11 +214,7 @@ const StudentDashboard = ({
                 <div className="px-6 pb-6">
                   <RouterLink
                     to={`/student/projects/${project._id}`}
-                    className="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-full font-semibold hover:shadow-lg transform hover:scale-105 transition-all duration-300"
-                    style={{
-                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                      color: '#f5f5f7'
-                    }}
+                    className="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-full bg-gradient-to-b from-[#0A0A40] via-[#741AB0] to-[#FF66D9] text-white font-medium shadow-lg hover:shadow-[0_20px_40px_rgba(116,26,176,0.4)] transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                   >
                     <Eye className="w-4 h-4" />
                     View Details
@@ -243,34 +231,20 @@ const StudentDashboard = ({
             <button
               disabled={page === 1}
               onClick={() => handleChangePage(page - 1)}
-              className="flex items-center gap-2 px-6 py-3 rounded-full font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-              style={{
-                background: page === 1 ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.1)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#f5f5f7'
-              }}
+              className="flex items-center gap-2 px-6 py-3 rounded-xl font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 hover:bg-[rgba(255,255,255,0.15)] active:scale-95 bg-[rgba(255,255,255,0.1)] text-[#f5f5f7] border border-[rgba(255,255,255,0.1)]"
             >
               <ChevronLeft className="w-4 h-4" />
               Previous
             </button>
             
             <span className="px-4 py-2 text-[#f5f5f7] font-medium" style={{ letterSpacing: '-0.02em' }}>
-              Page <span className="font-bold bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
+              Page <span className="font-bold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
             </span>
             
             <button
               disabled={page === pagination.pages}
               onClick={() => handleChangePage(page + 1)}
-              className="flex items-center gap-2 px-6 py-3 rounded-full font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-              style={{
-                background: page === pagination.pages ? 'rgba(255, 255, 255, 0.05)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#f5f5f7'
-              }}
+              className="flex items-center gap-2 px-6 py-3 rounded-xl font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 hover:bg-[#741AB0] active:scale-95 bg-[#8B2FC9] text-white border border-[rgba(255,255,255,0.1)]"
             >
               Next
               <ChevronRight className="w-4 h-4" />

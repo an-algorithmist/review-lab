@@ -82,6 +82,7 @@ module.exports = {
       },
       fontFamily: {
         sans: [
+          'Inter',
           '-apple-system',
           'BlinkMacSystemFont',
           'SF Pro Display',
@@ -91,6 +92,7 @@ module.exports = {
           'Arial',
           'sans-serif'
         ],
+        inter: ['Inter', 'system-ui', 'sans-serif'],
         mono: [
           'SF Mono',
           'Monaco',

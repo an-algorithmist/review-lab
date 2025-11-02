@@ -513,11 +513,11 @@ const Terminal = ({
         <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
           {/* Title */}
           <div className="flex items-center gap-3 mb-6">
-            <div className="p-3 bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl">
+            <div className="p-3 bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl">
               <TerminalIcon className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              <h1 className="text-3xl font-bold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">
                 Project Terminal: {project.name}
               </h1>
             </div>
@@ -525,7 +525,7 @@ const Terminal = ({
 
           {/* Project Info */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-            <div className="flex items-center gap-3 p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl">
+            <div className="flex items-center gap-3 p-4 bg-gradient-to-r from-[#F7E9F1]/20 to-[#FF66D9]/10 rounded-xl">
               <User className="w-5 h-5 text-blue-600" />
               <div>
                 <p className="text-sm text-gray-600">Student</p>
@@ -573,7 +573,7 @@ const Terminal = ({
               {terminalInstances.length > 0 && terminalInstances.length < MAX_INSTANCES && (
                 <button
                   onClick={createNewTerminal}
-                  className="px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:shadow-lg hover:scale-105"
+                  className="px-6 py-3 rounded-xl font-medium transition-all duration-200 flex items-center gap-2 bg-gradient-to-r from-[#0A0A40] via-[#741AB0] to-[#FF66D9] text-white hover:shadow-lg hover:scale-105"
                 >
                   <Plus className="w-5 h-5" />
                   New Terminal ({terminalInstances.length}/{MAX_INSTANCES})

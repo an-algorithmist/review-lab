@@ -56,11 +56,11 @@ const AdminProjectList = ({ getAdminProjects, admin: { projects, stats, paginati
   return (
     <div className="min-h-screen bg-black py-8 px-4" style={{ position: 'relative' }}>
       {/* Gradient Orbs */}
-      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-full blur-[120px] opacity-20"></div>
-      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#764ba2] to-[#667eea] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#741AB0] to-[#FF66D9] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#FF66D9] to-[#741AB0] rounded-full blur-[120px] opacity-20"></div>
       
       <div className="max-w-7xl mx-auto" style={{ position: 'relative', zIndex: 1 }}>
-        <h1 className="text-4xl font-bold bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent mb-2" style={{ letterSpacing: '-0.02em' }}>Project Review List</h1>
+        <h1 className="text-4xl font-bold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent mb-2" style={{ letterSpacing: '-0.02em' }}>Project Review List</h1>
         <p className="text-[#a1a1a6] text-lg mb-8" style={{ letterSpacing: '-0.02em' }}>Manage and review all submitted projects</p>
 
         {/* Stats - Glassmorphism */}
@@ -76,7 +76,7 @@ const AdminProjectList = ({ getAdminProjects, admin: { projects, stats, paginati
             }}
           >
             <div className="flex items-center justify-between mb-2">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#667eea] to-[#764ba2] flex items-center justify-center">
+              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] flex items-center justify-center">
                 <FolderOpen className="w-6 h-6 text-white" />
               </div>
               <TrendingUp className="w-5 h-5 text-green-400" />

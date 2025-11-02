@@ -158,6 +158,243 @@ router.put('/:id/files/:filePath(*)', protect, async (req, res) => {
   }
 });
 
+// Create new file
+router.post('/:id/files/:filePath(*)', protect, async (req, res) => {
+  try {
+    const { content = '' } = req.body;
+
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+    const filePath = path.join(extractedPath, req.params.filePath);
+
+    // Security check: ensure file is within project directory
+    if (!filePath.startsWith(extractedPath)) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if file already exists
+    try {
+      await fs.access(filePath);
+      return res.status(409).json({ message: 'File already exists' });
+    } catch {
+      // File doesn't exist, continue
+    }
+
+    // Create parent directories if they don't exist
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+
+    // Create the file
+    await fs.writeFile(filePath, content, 'utf-8');
+
+    // Update project's updatedAt
+    project.updatedAt = Date.now();
+    await project.save();
+
+    res.status(201).json({ 
+      message: 'File created successfully',
+      path: req.params.filePath,
+      createdBy: req.user.role,
+      createdAt: new Date()
+    });
+  } catch (error) {
+    console.error('Error creating file:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Create new folder
+router.post('/:id/folders/:folderPath(*)', protect, async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+    const folderPath = path.join(extractedPath, req.params.folderPath);
+
+    // Security check: ensure folder is within project directory
+    if (!folderPath.startsWith(extractedPath)) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if folder already exists
+    try {
+      await fs.access(folderPath);
+      return res.status(409).json({ message: 'Folder already exists' });
+    } catch {
+      // Folder doesn't exist, continue
+    }
+
+    // Create the folder
+    await fs.mkdir(folderPath, { recursive: true });
+
+    // Update project's updatedAt
+    project.updatedAt = Date.now();
+    await project.save();
+
+    res.status(201).json({ 
+      message: 'Folder created successfully',
+      path: req.params.folderPath,
+      createdBy: req.user.role,
+      createdAt: new Date()
+    });
+  } catch (error) {
+    console.error('Error creating folder:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Delete file
+router.delete('/:id/files/:filePath(*)', protect, async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+    const filePath = path.join(extractedPath, req.params.filePath);
+
+    // Security check: ensure file is within project directory
+    if (!filePath.startsWith(extractedPath)) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Create backup before deleting
+    try {
+      const backupDir = path.join(__dirname, '../../uploads/backups', project._id.toString(), 'deleted');
+      await fs.mkdir(backupDir, { recursive: true });
+      
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPath = path.join(backupDir, `${path.basename(filePath)}.${timestamp}.bak`);
+      
+      await fs.copyFile(filePath, backupPath);
+    } catch (backupError) {
+      console.error('Backup creation failed:', backupError);
+      // Continue with deletion even if backup fails
+    }
+
+    // Delete the file
+    await fs.unlink(filePath);
+
+    // Update project's updatedAt
+    project.updatedAt = Date.now();
+    await project.save();
+
+    res.json({ 
+      message: 'File deleted successfully',
+      path: req.params.filePath,
+      deletedBy: req.user.role,
+      deletedAt: new Date()
+    });
+  } catch (error) {
+    console.error('Error deleting file:', error);
+    if (error.code === 'ENOENT') {
+      return res.status(404).json({ message: 'File not found' });
+    }
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Delete folder
+router.delete('/:id/folders/:folderPath(*)', protect, async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+    const folderPath = path.join(extractedPath, req.params.folderPath);
+
+    // Security check: ensure folder is within project directory
+    if (!folderPath.startsWith(extractedPath)) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Prevent deleting root project folder
+    if (folderPath === extractedPath) {
+      return res.status(403).json({ message: 'Cannot delete root project folder' });
+    }
+
+    // Create backup before deleting
+    try {
+      const backupDir = path.join(__dirname, '../../uploads/backups', project._id.toString(), 'deleted-folders');
+      await fs.mkdir(backupDir, { recursive: true });
+      
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPath = path.join(backupDir, `${path.basename(folderPath)}.${timestamp}`);
+      
+      // Copy entire folder to backup
+      await fs.cp(folderPath, backupPath, { recursive: true });
+    } catch (backupError) {
+      console.error('Backup creation failed:', backupError);
+      // Continue with deletion even if backup fails
+    }
+
+    // Delete the folder recursively
+    await fs.rm(folderPath, { recursive: true, force: true });
+
+    // Update project's updatedAt
+    project.updatedAt = Date.now();
+    await project.save();
+
+    res.json({ 
+      message: 'Folder deleted successfully',
+      path: req.params.folderPath,
+      deletedBy: req.user.role,
+      deletedAt: new Date()
+    });
+  } catch (error) {
+    console.error('Error deleting folder:', error);
+    if (error.code === 'ENOENT') {
+      return res.status(404).json({ message: 'Folder not found' });
+    }
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
 // Helper function to recursively get file tree
 async function getFileTree(dirPath, basePath) {
   const items = [];

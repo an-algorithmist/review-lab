@@ -80,7 +80,7 @@ const AdminDashboard = ({
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-4xl font-semibold mb-2" style={{ letterSpacing: '-0.02em' }}>
-            <span className="bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">
               Reviewer Dashboard
             </span>
           </h1>
@@ -101,7 +101,7 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
                 <FolderOpen className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
               <TrendingUp className="w-5 h-5 text-green-400" />
@@ -122,12 +122,12 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
                 <CheckCircle className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
             </div>
             <p className="text-sm text-[#a1a1a6] mb-1">Submitted</p>
-            <p className="text-3xl font-semibold bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">{stats?.submitted || 0}</p>
+            <p className="text-3xl font-semibold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">{stats?.submitted || 0}</p>
           </div>
 
           {/* Reviewed */}
@@ -142,7 +142,7 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
                 <CheckCircle className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
             </div>
@@ -162,7 +162,7 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
                 <Clock className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
             </div>
@@ -222,7 +222,7 @@ const AdminDashboard = ({
               <div className="md:col-span-2">
                 <button
                   type="submit"
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] text-white font-medium hover:shadow-[0_20px_40px_rgba(102,126,234,0.4)] transform hover:scale-105 transition-all duration-300"
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-gradient-to-b from-[#0A0A40] via-[#741AB0] to-[#FF66D9] text-white font-medium hover:shadow-[0_20px_40px_rgba(116,26,176,0.4)] transform hover:scale-105 transition-all duration-300"
                 >
                   <Search className="w-4 h-4" />
                   Search
@@ -346,7 +346,7 @@ const AdminDashboard = ({
             </button>
             
             <span className="px-4 py-2 text-[#f5f5f7] font-medium" style={{ letterSpacing: '-0.02em' }}>
-              Page <span className="font-bold bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
+              Page <span className="font-bold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
             </span>
             
             <button

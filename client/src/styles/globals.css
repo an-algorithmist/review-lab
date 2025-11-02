@@ -100,11 +100,11 @@
 
   /* Text gradients */
   .text-gradient-blue {
-    @apply bg-gradient-to-r from-[#007AFF] to-[#5856D6] bg-clip-text text-transparent;
+    @apply bg-gradient-to-r from-[#0A0A40] via-[#741AB0] to-[#FF66D9] bg-clip-text text-transparent;
   }
   
   .text-gradient-purple {
-    @apply bg-gradient-to-r from-[#5856D6] to-[#AF52DE] bg-clip-text text-transparent;
+    @apply bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent;
   }
 
   /* Smooth shadows */

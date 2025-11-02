@@ -109,8 +109,8 @@ const AdminProjectDetail = ({
   return (
     <div className="min-h-screen bg-black py-8 px-4" style={{ position: 'relative' }}>
       {/* Gradient Orbs */}
-      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-full blur-[120px] opacity-20"></div>
-      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#764ba2] to-[#667eea] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute top-20 left-10 w-96 h-96 bg-gradient-to-br from-[#741AB0] to-[#FF66D9] rounded-full blur-[120px] opacity-20"></div>
+      <div className="absolute bottom-20 right-10 w-96 h-96 bg-gradient-to-br from-[#FF66D9] to-[#741AB0] rounded-full blur-[120px] opacity-20"></div>
       
       <div className="max-w-6xl mx-auto" style={{ position: 'relative', zIndex: 1 }}>
         {/* Header */}
@@ -129,7 +129,7 @@ const AdminProjectDetail = ({
             <ArrowLeft className="w-5 h-5" />
             Back
           </button>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent" style={{ letterSpacing: '-0.02em' }}>Project Review</h1>
+          <h1 className="text-3xl font-bold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent" style={{ letterSpacing: '-0.02em' }}>Project Review</h1>
         </div>
 
         {/* Main Content */}

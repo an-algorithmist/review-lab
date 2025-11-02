@@ -29,18 +29,27 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
   return (
     <div className="min-h-screen bg-black flex items-center justify-center px-4 py-12 relative overflow-hidden">
       {/* Background gradient orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#667eea] opacity-20 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[#764ba2] opacity-20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#741AB0] opacity-20 rounded-full blur-3xl animate-pulse" />
+      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[#FF66D9] opacity-20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
       
       <div className="max-w-md w-full relative z-10">
         {/* Back Button */}
-        <RouterLink
-          to="/login"
-          className="inline-flex items-center text-[#a1a1a6] hover:text-[#f5f5f7] mb-8 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to user selection
-        </RouterLink>
+        <div className="mb-8">
+          <RouterLink
+            to="/login"
+            className="inline-flex items-center px-5 py-2.5 rounded-full font-medium transition-all duration-300 hover:scale-105 active:scale-95"
+            style={{
+              background: 'rgba(255, 255, 255, 0.08)',
+              backdropFilter: 'blur(10px)',
+              WebkitBackdropFilter: 'blur(10px)',
+              border: '1px solid rgba(255, 255, 255, 0.15)',
+              color: '#f5f5f7'
+            }}
+          >
+            <ArrowLeft className="w-4 h-4 mr-2" />
+            Back to user selection
+          </RouterLink>
+        </div>
 
         {/* Login Card - Premium Glassmorphism */}
         <div 
@@ -55,8 +64,22 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
         >
           {/* Header */}
           <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-[#667eea] to-[#764ba2] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <User className="w-8 h-8 text-white" strokeWidth={1.5} />
+            <div className="relative w-16 h-16 rounded-2xl overflow-hidden mx-auto mb-4">
+              {/* Outer gradient border */}
+              <div className="absolute inset-0 rounded-2xl p-[2px] bg-gradient-to-b from-[#741AB0] via-[#0A0A40] to-[#FF66D9]">
+                <div className="absolute inset-0 bg-[#0A0A40] rounded-2xl opacity-90"></div>
+              </div>
+              {/* Inner gradient layers */}
+              <div className="absolute inset-[2px] bg-[#0A0A40] rounded-2xl opacity-95"></div>
+              <div className="absolute inset-[2px] bg-gradient-to-r from-[#0A0A40] via-[#1a0a50] to-[#0A0A40] rounded-2xl opacity-90"></div>
+              <div className="absolute inset-[2px] bg-gradient-to-b from-[#741AB0]/40 via-[#1a0a50] to-[#FF66D9]/30 rounded-2xl opacity-80"></div>
+              <div className="absolute inset-[2px] bg-gradient-to-br from-[#FF66D9]/10 via-[#1a0a50] to-[#741AB0]/50 rounded-2xl"></div>
+              {/* Inner shadow glow */}
+              <div className="absolute inset-[2px] shadow-[inset_0_0_15px_rgba(255,102,217,0.15)] rounded-2xl"></div>
+              {/* Icon */}
+              <div className="relative w-full h-full flex items-center justify-center z-10">
+                <User className="w-8 h-8 text-white drop-shadow-[0_0_12px_rgba(255,102,217,0.4)]" strokeWidth={1.5} />
+              </div>
             </div>
             <h1 className="text-3xl font-semibold text-[#f5f5f7] mb-2" style={{ letterSpacing: '-0.02em' }}>
               Student Portal
@@ -90,18 +113,24 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                       id="rollNo"
                       name="rollNo"
                       type="text"
-                      autoComplete="rollNo"
+                      autoComplete="off"
                       autoFocus
-                      className={`w-full pl-12 pr-4 py-3 rounded-xl border transition-all duration-300 focus:outline-none bg-[rgba(255,255,255,0.05)] text-[#f5f5f7] placeholder-[#a1a1a6] ${
-                        touched.rollNo && errors.rollNo
-                          ? 'border-red-500 focus:border-red-400'
-                          : values.rollNo
-                          ? 'border-[#667eea] focus:border-[#764ba2]'
-                          : 'border-[rgba(255,255,255,0.1)] focus:border-[#667eea] hover:border-[rgba(255,255,255,0.2)]'
-                      }`}
+                      className="w-full pl-12 pr-4 py-3 rounded-xl border transition-all duration-300 focus:outline-none text-[#f5f5f7] placeholder-[#a1a1a6]"
                       style={{
+                        backgroundColor: touched.rollNo && errors.rollNo 
+                          ? 'rgba(255, 0, 0, 0.05)' 
+                          : values.rollNo 
+                          ? 'rgba(26, 10, 80, 0.6)' 
+                          : 'rgba(255, 255, 255, 0.05)',
+                        borderColor: touched.rollNo && errors.rollNo
+                          ? '#ef4444'
+                          : values.rollNo
+                          ? '#741AB0'
+                          : 'rgba(255, 255, 255, 0.1)',
                         backdropFilter: 'blur(10px)',
-                        WebkitBackdropFilter: 'blur(10px)'
+                        WebkitBackdropFilter: 'blur(10px)',
+                        boxShadow: 'none',
+                        WebkitBoxShadow: 'none'
                       }}
                       placeholder="Enter your roll number"
                     />
@@ -127,17 +156,23 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                       id="password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      className={`w-full pl-12 pr-12 py-3 rounded-xl border transition-all duration-300 focus:outline-none bg-[rgba(255,255,255,0.05)] text-[#f5f5f7] placeholder-[#a1a1a6] ${
-                        touched.password && errors.password
-                          ? 'border-red-500 focus:border-red-400'
-                          : values.password
-                          ? 'border-[#667eea] focus:border-[#764ba2]'
-                          : 'border-[rgba(255,255,255,0.1)] focus:border-[#667eea] hover:border-[rgba(255,255,255,0.2)]'
-                      }`}
+                      autoComplete="off"
+                      className="w-full pl-12 pr-12 py-3 rounded-xl border transition-all duration-300 focus:outline-none text-[#f5f5f7] placeholder-[#a1a1a6]"
                       style={{
+                        backgroundColor: touched.password && errors.password 
+                          ? 'rgba(255, 0, 0, 0.05)' 
+                          : values.password 
+                          ? 'rgba(26, 10, 80, 0.6)' 
+                          : 'rgba(255, 255, 255, 0.05)',
+                        borderColor: touched.password && errors.password
+                          ? '#ef4444'
+                          : values.password
+                          ? '#741AB0'
+                          : 'rgba(255, 255, 255, 0.1)',
                         backdropFilter: 'blur(10px)',
-                        WebkitBackdropFilter: 'blur(10px)'
+                        WebkitBackdropFilter: 'blur(10px)',
+                        boxShadow: 'none',
+                        WebkitBoxShadow: 'none'
                       }}
                       placeholder="Enter your password"
                     />
@@ -170,7 +205,7 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] text-white font-medium shadow-lg hover:shadow-[0_20px_40px_rgba(102,126,234,0.4)] transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                  className="w-full py-3.5 rounded-full bg-gradient-to-b from-[#0A0A40] via-[#741AB0] to-[#FF66D9] text-white font-medium shadow-lg hover:shadow-[0_20px_40px_rgba(116,26,176,0.4)] transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                 >
                   {isSubmitting ? (
                     <span className="flex items-center justify-center gap-2">
@@ -178,10 +213,10 @@ const StudentLogin = ({ loginStudent, isAuthenticated, user }) => {
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                       </svg>
-                      Signing in...
+                      Loging in...
                     </span>
                   ) : (
-                    'Sign In'
+                    'Log In'
                   )}
                 </button>
               </Form>

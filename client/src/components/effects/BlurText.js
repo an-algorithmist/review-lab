@@ -85,7 +85,7 @@ const BlurText = ({
 
         return (
           <motion.span
-            className={`inline-block will-change-[transform,filter,opacity] ${gradient ? 'bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent' : ''}`}
+            className={`inline-block will-change-[transform,filter,opacity] ${gradient ? 'bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent' : ''}`}
             key={index}
             initial={fromSnapshot}
             animate={inView ? animateKeyframes : fromSnapshot}

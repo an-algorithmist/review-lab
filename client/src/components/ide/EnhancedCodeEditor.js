@@ -13,7 +13,10 @@ import {
   ChevronRight,
   ChevronDown,
   File,
-  Plus
+  Plus,
+  FilePlus,
+  FolderPlus,
+  Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
@@ -111,6 +114,16 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   // Close confirmation state
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
+  // File/Folder operations states
+  const [showCreateFileModal, setShowCreateFileModal] = useState(false);
+  const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [newFileName, setNewFileName] = useState('');
+  const [newFolderName, setNewFolderName] = useState('');
+  const [currentFolder, setCurrentFolder] = useState('');
+  const [itemToDelete, setItemToDelete] = useState(null);
+  const [contextMenu, setContextMenu] = useState(null);
+
   useEffect(() => {
     loadProjectFiles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -194,6 +207,99 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedFile, fileContent]);
+
+  // Create new file
+  const handleCreateFile = async () => {
+    if (!newFileName.trim()) {
+      toast.error('Please enter a file name');
+      return;
+    }
+
+    try {
+      const filePath = currentFolder ? `${currentFolder}/${newFileName}` : newFileName;
+      await axios.post(`/api/projects/${projectId}/files/${encodeURIComponent(filePath)}`, {
+        content: ''
+      });
+      
+      toast.success('File created successfully');
+      setShowCreateFileModal(false);
+      setNewFileName('');
+      setCurrentFolder('');
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error creating file:', error);
+      toast.error(error.response?.data?.message || 'Failed to create file');
+    }
+  };
+
+  // Create new folder
+  const handleCreateFolder = async () => {
+    if (!newFolderName.trim()) {
+      toast.error('Please enter a folder name');
+      return;
+    }
+
+    try {
+      const folderPath = currentFolder ? `${currentFolder}/${newFolderName}` : newFolderName;
+      await axios.post(`/api/projects/${projectId}/folders/${encodeURIComponent(folderPath)}`);
+      
+      toast.success('Folder created successfully');
+      setShowCreateFolderModal(false);
+      setNewFolderName('');
+      setCurrentFolder('');
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error creating folder:', error);
+      toast.error(error.response?.data?.message || 'Failed to create folder');
+    }
+  };
+
+  // Delete file or folder
+  const handleDelete = async () => {
+    if (!itemToDelete) return;
+
+    try {
+      const endpoint = itemToDelete.type === 'directory'
+        ? `/api/projects/${projectId}/folders/${encodeURIComponent(itemToDelete.path)}`
+        : `/api/projects/${projectId}/files/${encodeURIComponent(itemToDelete.path)}`;
+      
+      await axios.delete(endpoint);
+      
+      toast.success(`${itemToDelete.type === 'directory' ? 'Folder' : 'File'} deleted successfully`);
+      setShowDeleteConfirm(false);
+      setItemToDelete(null);
+      
+      // If deleted file is currently open, clear it
+      if (selectedFile && selectedFile.path === itemToDelete.path) {
+        setSelectedFile(null);
+        setFileContent('');
+        setOriginalContent('');
+      }
+      
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error deleting item:', error);
+      toast.error(error.response?.data?.message || 'Failed to delete item');
+    }
+  };
+
+  // Open context menu
+  const handleContextMenu = (e, item) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      item: item
+    });
+  };
+
+  // Close context menu
+  useEffect(() => {
+    const closeContextMenu = () => setContextMenu(null);
+    window.addEventListener('click', closeContextMenu);
+    return () => window.removeEventListener('click', closeContextMenu);
+  }, []);
 
   // Helper: Generate unique instance ID
   const generateInstanceId = () => {
@@ -730,15 +836,56 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             <div
               className="group flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors text-gray-400 hover:bg-[#2a2d2e]"
               style={{ paddingLeft: `${paddingLeft}px` }}
-              onClick={() => toggleFolder(item.path)}
+              onContextMenu={(e) => handleContextMenu(e, item)}
             >
-              {isExpanded ? (
-                <ChevronDown className="w-4 h-4 flex-shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 flex-shrink-0" />
-              )}
-              <FolderOpen className={`w-4 h-4 flex-shrink-0 ${isExpanded ? 'text-blue-400' : ''}`} />
-              <span className="text-xs flex-1 truncate">{item.name}</span>
+              <div 
+                className="flex items-center gap-2 flex-1"
+                onClick={() => toggleFolder(item.path)}
+              >
+                {isExpanded ? (
+                  <ChevronDown className="w-4 h-4 flex-shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 flex-shrink-0" />
+                )}
+                <FolderOpen className={`w-4 h-4 flex-shrink-0 ${isExpanded ? 'text-blue-400' : ''}`} />
+                <span className="text-xs flex-1 truncate">{item.name}</span>
+              </div>
+              {/* Action buttons - visible on hover */}
+              <div className="hidden group-hover:flex items-center gap-1">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCurrentFolder(item.path);
+                    setShowCreateFileModal(true);
+                  }}
+                  className="p-1 rounded hover:bg-blue-500/20"
+                  title="New File"
+                >
+                  <FilePlus className="w-3 h-3 text-blue-400" />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCurrentFolder(item.path);
+                    setShowCreateFolderModal(true);
+                  }}
+                  className="p-1 rounded hover:bg-green-500/20"
+                  title="New Folder"
+                >
+                  <FolderPlus className="w-3 h-3 text-green-400" />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setItemToDelete(item);
+                    setShowDeleteConfirm(true);
+                  }}
+                  className="p-1 rounded hover:bg-red-500/20"
+                  title="Delete Folder"
+                >
+                  <Trash2 className="w-3 h-3 text-red-400" />
+                </button>
+              </div>
             </div>
             {/* Directory Children */}
             {isExpanded && item.children && item.children.length > 0 && (
@@ -759,13 +906,30 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 : 'text-gray-400 hover:bg-[#2a2d2e]'
             }`}
             style={{ paddingLeft: `${paddingLeft + 20}px` }}
-            onClick={() => loadFileContent(item)}
+            onContextMenu={(e) => handleContextMenu(e, item)}
           >
-            <File className="w-4 h-4 flex-shrink-0" />
-            <span className="text-xs flex-1 truncate">{item.name}</span>
-            {isModified && selectedFile?.path === item.path && (
-              <span className="text-orange-400">●</span>
-            )}
+            <div 
+              className="flex items-center gap-2 flex-1"
+              onClick={() => loadFileContent(item)}
+            >
+              <File className="w-4 h-4 flex-shrink-0" />
+              <span className="text-xs flex-1 truncate">{item.name}</span>
+              {isModified && selectedFile?.path === item.path && (
+                <span className="text-orange-400">●</span>
+              )}
+            </div>
+            {/* Delete button - visible on hover */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setItemToDelete(item);
+                setShowDeleteConfirm(true);
+              }}
+              className="hidden group-hover:block p-1 rounded hover:bg-red-500/20"
+              title="Delete File"
+            >
+              <Trash2 className="w-3 h-3 text-red-400" />
+            </button>
           </div>
         );
       }
@@ -821,9 +985,40 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
           }}>
             {!sidebarCollapsed && (
-              <span className="text-xs uppercase font-semibold tracking-wide" style={{ color: '#a1a1a6' }}>
-                Explorer
-              </span>
+              <div className="flex items-center gap-2 flex-1">
+                <span className="text-xs uppercase font-semibold tracking-wide" style={{ color: '#a1a1a6' }}>
+                  Explorer
+                </span>
+                <div className="flex items-center gap-1 ml-auto">
+                  <button
+                    onClick={() => {
+                      setCurrentFolder('');
+                      setShowCreateFileModal(true);
+                    }}
+                    className="p-1 rounded hover:bg-blue-500/20"
+                    title="New File"
+                  >
+                    <FilePlus className="w-3.5 h-3.5 text-blue-400" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setCurrentFolder('');
+                      setShowCreateFolderModal(true);
+                    }}
+                    className="p-1 rounded hover:bg-green-500/20"
+                    title="New Folder"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5 text-green-400" />
+                  </button>
+                  <button
+                    onClick={loadProjectFiles}
+                    className="p-1 rounded hover:bg-purple-500/20"
+                    title="Refresh"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-purple-400" />
+                  </button>
+                </div>
+              </div>
             )}
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -1407,6 +1602,282 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Create File Modal */}
+      {showCreateFileModal && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(59, 130, 246, 0.2)' }}>
+                <FilePlus className="w-6 h-6" style={{ color: '#3b82f6' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Create New File
+                </h3>
+                <p className="text-sm mb-4" style={{ color: '#a1a1a6' }}>
+                  {currentFolder ? `In: ${currentFolder}` : 'In project root'}
+                </p>
+                <input
+                  type="text"
+                  value={newFileName}
+                  onChange={(e) => setNewFileName(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleCreateFile()}
+                  placeholder="filename.ext"
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.1)',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    color: '#f5f5f7'
+                  }}
+                />
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowCreateFileModal(false);
+                  setNewFileName('');
+                  setCurrentFolder('');
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateFile}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                  color: '#fff'
+                }}
+              >
+                Create File
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Folder Modal */}
+      {showCreateFolderModal && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(34, 197, 94, 0.2)' }}>
+                <FolderPlus className="w-6 h-6" style={{ color: '#22c55e' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Create New Folder
+                </h3>
+                <p className="text-sm mb-4" style={{ color: '#a1a1a6' }}>
+                  {currentFolder ? `In: ${currentFolder}` : 'In project root'}
+                </p>
+                <input
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleCreateFolder()}
+                  placeholder="folder-name"
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.1)',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    color: '#f5f5f7'
+                  }}
+                />
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowCreateFolderModal(false);
+                  setNewFolderName('');
+                  setCurrentFolder('');
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateFolder}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)',
+                  color: '#fff'
+                }}
+              >
+                Create Folder
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && itemToDelete && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(239, 68, 68, 0.2)' }}>
+                <Trash2 className="w-6 h-6" style={{ color: '#ef4444' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Delete {itemToDelete.type === 'directory' ? 'Folder' : 'File'}?
+                </h3>
+                <p className="text-sm leading-relaxed mb-2" style={{ color: '#a1a1a6' }}>
+                  Are you sure you want to delete <strong style={{ color: '#f5f5f7' }}>{itemToDelete.name}</strong>?
+                </p>
+                {itemToDelete.type === 'directory' && (
+                  <p className="text-xs leading-relaxed" style={{ color: '#f97316' }}>
+                    ⚠️ This will delete all files and folders inside it.
+                  </p>
+                )}
+                <p className="text-xs mt-2" style={{ color: '#6b7280' }}>
+                  A backup will be created before deletion.
+                </p>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setItemToDelete(null);
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDelete}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                  color: '#fff'
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Context Menu */}
+      {contextMenu && (
+        <div
+          className="fixed rounded-lg shadow-xl py-1"
+          style={{
+            left: contextMenu.x,
+            top: contextMenu.y,
+            background: 'rgba(30, 30, 30, 0.98)',
+            backdropFilter: 'blur(20px)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            zIndex: 100003,
+            minWidth: '200px'
+          }}
+        >
+          {contextMenu.item.type === 'directory' ? (
+            <>
+              <button
+                onClick={() => {
+                  setCurrentFolder(contextMenu.item.path);
+                  setShowCreateFileModal(true);
+                  setContextMenu(null);
+                }}
+                className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+                style={{ color: '#f5f5f7' }}
+              >
+                <FilePlus className="w-4 h-4 text-blue-400" />
+                New File
+              </button>
+              <button
+                onClick={() => {
+                  setCurrentFolder(contextMenu.item.path);
+                  setShowCreateFolderModal(true);
+                  setContextMenu(null);
+                }}
+                className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+                style={{ color: '#f5f5f7' }}
+              >
+                <FolderPlus className="w-4 h-4 text-green-400" />
+                New Folder
+              </button>
+              <div className="h-px bg-white/10 my-1" />
+            </>
+          ) : null}
+          <button
+            onClick={() => {
+              setItemToDelete(contextMenu.item);
+              setShowDeleteConfirm(true);
+              setContextMenu(null);
+            }}
+            className="w-full px-4 py-2 text-left text-sm hover:bg-red-500/10 flex items-center gap-3"
+            style={{ color: '#ef4444' }}
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete
+          </button>
         </div>
       )}
     </div>
