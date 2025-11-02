@@ -50,10 +50,54 @@ const TerminalSessionSchema = new mongoose.Schema({
     enum: ['admin', 'student'],
     required: true
   },
+  
+  // Backend type - 'docker' or 'vm'
+  backend: {
+    type: String,
+    enum: ['docker', 'vm'],
+    required: true,
+    default: 'docker'
+  },
+  
+  // Docker-specific fields (only used when backend='docker')
   containerId: {
     type: String,
-    required: true
+    required: false  // Not required for VM backend
   },
+  
+  // VM-specific fields (only used when backend='vm')
+  vmDomain: {
+    type: String,
+    required: false,
+    index: true
+  },
+  vmIp: {
+    type: String,
+    required: false
+  },
+  sshPort: {
+    type: Number,
+    default: 22
+  },
+  sshKeyPath: {
+    type: String,
+    required: false
+  },
+  
+  // Folder shares (for virtiofs/SSHFS)
+  shares: [{
+    hostPath: { type: String, required: true },
+    mountPoint: { type: String, required: true },
+    attachedAt: { type: Date, default: Date.now }
+  }],
+  
+  // Port mappings (vmPort → hostPort or containerPort → hostPort)
+  proxies: {
+    type: Map,
+    of: Number,
+    default: () => new Map()
+  },
+  
   status: {
     type: String,
     enum: ['active', 'terminated'],

@@ -4,8 +4,12 @@
   "description": "Student project management system with interactive terminal",
   "main": "server.js",
   "scripts": {
+    "dev": "nodemon server.js",
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "vm:setup": "sudo ./scripts/vm/setup-base-image.sh",
+    "vm:list": "sudo virsh list --all",
+    "vm:cleanup": "sudo virsh list --all | grep apex- | awk '{print $2}' | xargs -r sudo virsh destroy",
+    "vm:clean-disks": "sudo rm -f /var/lib/apex/vms/disks/*.qcow2"
   },
   "keywords": [
     "project",
@@ -25,12 +29,15 @@
     "express-async-handler": "^1.2.0",
     "express-rate-limit": "^7.5.0",
     "extract-zip": "^2.0.1",
+    "get-port": "^7.1.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.3",
     "multer": "^2.0.2",
     "openai": "^6.7.0",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "ssh2": "^1.17.0",
+    "uuid": "^13.0.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

@@ -22,12 +22,13 @@ router.post('/terminal/:projectId/start', startTerminalSession);
 router.post('/terminal/:sessionId/terminate', terminateTerminalSession);
 router.get('/terminal/sessions', getTerminalSessions);
 
-// Container port mappings route
+// Container/VM port mappings route
 router.get('/terminal/:sessionId/ports', async (req, res) => {
   try {
     const { sessionId } = req.params;
     const TerminalSession = require('../models/TerminalSession');
     const { getContainerPorts } = require('../services/dockerService');
+    const vmService = require('../services/vmService');
     
     // Find session
     const session = await TerminalSession.findById(sessionId);
@@ -35,16 +36,21 @@ router.get('/terminal/:sessionId/ports', async (req, res) => {
       return res.status(404).json({ message: 'Terminal session not found' });
     }
     
-    // Get port mappings
-    const ports = await getContainerPorts(session.containerId);
+    // Get port mappings based on backend
+    let ports;
+    if (session.backend === 'vm') {
+      ports = await vmService.getVMPorts(sessionId);
+    } else {
+      ports = await getContainerPorts(session.containerId);
+    }
     
     res.json({
       success: true,
       data: { ports }
     });
   } catch (error) {
-    console.error('[Admin Routes] Error getting container ports:', error);
-    res.status(500).json({ message: 'Failed to get container ports' });
+    console.error('[Admin Routes] Error getting ports:', error);
+    res.status(500).json({ message: 'Failed to get ports' });
   }
 });
 

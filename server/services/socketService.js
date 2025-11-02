@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 const { v4: uuidv4 } = require('uuid'); // Import uuid for unique IDs
 const dockerService = require("./dockerService");
+const vmService = require("./vmService");
 const TerminalSession = require("../models/TerminalSession");
 const User = require("../models/User");
 
@@ -12,10 +13,10 @@ const activeInstances = new Map();
 const MAX_INSTANCES_PER_SESSION = 5;
 
 // --- Helper Function for Cleanup (Updated for instances) ---
-const cleanupInstanceResources = (instanceId, reason) => {
+const cleanupInstanceResources = async (instanceId, reason) => {
     const instanceData = activeInstances.get(instanceId);
     if (instanceData) {
-        const { stream, sessionId } = instanceData;
+        const { stream, sessionId, backend } = instanceData;
         console.log(`[Terminal Instance ${instanceId} / Session ${sessionId}] Cleaning up resources. Reason: ${reason}`);
         if (stream) {
             try {
@@ -26,6 +27,25 @@ const cleanupInstanceResources = (instanceId, reason) => {
                 console.error(`[Terminal Instance ${instanceId}] Error ending stream during cleanup:`, error);
             }
         }
+        
+        // Update database
+        try {
+          const session = await TerminalSession.findById(sessionId);
+          if (session) {
+            await session.closeInstance(instanceId);
+            
+            // If no more active instances, terminate session
+            if (session.getActiveInstancesCount() === 0) {
+              if (backend === 'vm') {
+                await vmService.terminateVM(sessionId);
+              }
+              // Docker cleanup happens in route handler
+            }
+          }
+        } catch (error) {
+          console.error(`[Terminal Instance ${instanceId}] Error updating database during cleanup:`, error);
+        }
+        
         activeInstances.delete(instanceId);
         console.log(`[Terminal Instance ${instanceId}] Removed from activeInstances.`);
     } else {
@@ -343,8 +363,167 @@ const setupSocketServer = (io) => {
   });
 };
 
-// Set up terminal instance with Docker exec
+// Set up terminal instance with VM SSH channel
+const setupVMTerminalInstance = async (socket, session, instanceId) => {
+  const timestamp = new Date().toISOString();
+  const sessionId = session._id.toString();
+  
+  console.log(`[VM Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Setting up SSH channel...`);
+  
+  // Check if instance already exists
+  const existingInstance = activeInstances.get(instanceId);
+  if (existingInstance && (existingInstance.setupInProgress || existingInstance.stream)) {
+    console.warn(`[VM Terminal ${sessionId} / ${instanceId}] Setup aborted: Already in progress.`);
+    return;
+  }
+  
+  // Place placeholder
+  activeInstances.set(instanceId, {
+    socket: socket,
+    sessionId: sessionId,
+    stream: null,
+    backend: 'vm',
+    setupInProgress: true
+  });
+  
+  try {
+    // Get SSH connection
+    console.log(`[VM Terminal ${sessionId} / ${instanceId}] Getting SSH connection...`);
+    const sshConn = await vmService.getSSHConnection(sessionId);
+    
+    // Open shell channel
+    console.log(`[VM Terminal ${sessionId} / ${instanceId}] Opening shell channel...`);
+    const stream = await new Promise((resolve, reject) => {
+      sshConn.shell({
+        term: 'xterm-256color',
+        cols: 80,
+        rows: 24
+      }, (err, channel) => {
+        if (err) reject(err);
+        else resolve(channel);
+      });
+    });
+    
+    console.log(`[VM Terminal ${sessionId} / ${instanceId}] SSH channel opened successfully.`);
+    
+    // Update activeInstances
+    activeInstances.set(instanceId, {
+      socket: socket,
+      sessionId: sessionId,
+      stream: stream,
+      backend: 'vm',
+      sshConn: sshConn,
+      setupInProgress: false
+    });
+    
+    // Add instance to database
+    await session.addInstance(instanceId, socket.id);
+    await session.save();
+    
+    // Disable echo
+    console.log(`[VM Terminal ${sessionId} / ${instanceId}] Disabling TTY echo.`);
+    stream.write('stty -echo\n');
+    
+    // Stream event listeners
+    stream.on('data', (chunk) => {
+      const currentInstance = activeInstances.get(instanceId);
+      if (!currentInstance || currentInstance.stream !== stream) {
+        return;
+      }
+      socket.emit('output', chunk.toString());
+    });
+    
+    stream.on('end', () => {
+      console.log(`[VM Terminal ${sessionId} / ${instanceId}] SSH stream ended.`);
+      cleanupInstanceResources(instanceId, 'Stream ended');
+      socket.emit('terminated', { message: 'Terminal instance ended' });
+    });
+    
+    stream.on('error', (error) => {
+      console.error(`[VM Terminal ${sessionId} / ${instanceId}] Stream error:`, error);
+      cleanupInstanceResources(instanceId, `Stream error: ${error.message}`);
+      socket.emit('error', { message: 'Terminal connection error: ' + error.message });
+    });
+    
+    // Socket event listeners
+    let lineBuffer = '';
+    
+    socket.on('terminal-input', (data) => {
+      const currentInstance = activeInstances.get(instanceId);
+      if (!currentInstance || !currentInstance.stream || currentInstance.socket.id !== socket.id) {
+        return;
+      }
+      const { stream: instanceStream } = currentInstance;
+      
+      // Handle backspace
+      if (data === '\x7F') {
+        instanceStream.write(data);
+        lineBuffer = lineBuffer.slice(0, -1);
+        return;
+      }
+      
+      // Handle control characters
+      if (data.charCodeAt(0) < 32 && data !== '\n' && data !== '\r') {
+        instanceStream.write(data);
+        return;
+      }
+      
+      // Buffer and send complete lines
+      lineBuffer += data;
+      while (lineBuffer.includes('\n') || lineBuffer.includes('\r')) {
+        let lineEndIndex = lineBuffer.search(/[\n\r]/);
+        let commandToSend = lineBuffer.substring(0, lineEndIndex);
+        let nextCharIndex = lineEndIndex + 1;
+        if (lineBuffer[lineEndIndex] === '\r' && lineBuffer[nextCharIndex] === '\n') {
+          nextCharIndex++;
+        }
+        lineBuffer = lineBuffer.substring(nextCharIndex);
+        commandToSend += '\n';
+        instanceStream.write(commandToSend);
+        if (lineBuffer.length === 0) break;
+      }
+    });
+    
+    socket.on('resize', ({ rows, cols }) => {
+      const currentInstance = activeInstances.get(instanceId);
+      if (!currentInstance || !currentInstance.stream || currentInstance.socket.id !== socket.id) {
+        return;
+      }
+      try {
+        currentInstance.stream.setWindow(rows, cols);
+      } catch (error) {
+        console.error(`[VM Terminal ${sessionId} / ${instanceId}] Resize error:`, error);
+        socket.emit('error', { message: 'Failed to resize terminal: ' + error.message });
+      }
+    });
+    
+    console.log(`[VM Terminal ${sessionId} / ${instanceId}] Setup completed successfully.`);
+    socket.emit('connected', {
+      message: 'Terminal instance connected successfully',
+      instanceId: instanceId,
+      sessionId: sessionId
+    });
+    
+  } catch (error) {
+    console.error(`[VM Terminal ${sessionId} / ${instanceId}] Setup error:`, error);
+    cleanupInstanceResources(instanceId, `Setup error: ${error.message}`);
+    socket.emit('error', {
+      message: 'Failed to connect to terminal instance: ' + error.message
+    });
+  }
+};
+
+// Route to appropriate terminal setup based on backend
 const setupTerminalInstance = async (socket, session, instanceId) => {
+  if (session.backend === 'vm') {
+    return setupVMTerminalInstance(socket, session, instanceId);
+  } else {
+    return setupDockerTerminalInstance(socket, session, instanceId);
+  }
+};
+
+// Set up terminal instance with Docker exec
+const setupDockerTerminalInstance = async (socket, session, instanceId) => {
   const timestamp = new Date().toISOString();
   const sessionId = session._id.toString();
 

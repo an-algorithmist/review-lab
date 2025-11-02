@@ -4,6 +4,9 @@ const { protect } = require('../middlewares/authMiddleware');
 const TerminalSession = require('../models/TerminalSession');
 const Project = require('../models/Project');
 const dockerService = require('../services/dockerService');
+const vmService = require('../services/vmService');
+const vmConfig = require('../config/vm-config');
+const path = require('path');
 
 // Middleware to verify student owns the project
 const verifyProjectOwnership = async (req, res, next) => {
@@ -44,14 +47,17 @@ const verifyProjectOwnership = async (req, res, next) => {
 router.post('/terminal/:projectId/start', protect, verifyProjectOwnership, async (req, res) => {
   try {
     const { projectId } = req.params;
+    const backend = vmConfig.backend;
 
-    // Check Docker availability first
-    const isDockerRunning = await dockerService.checkDockerRunning();
-    if (!isDockerRunning) {
-      return res.status(500).json({
-        success: false,
-        message: 'Docker service unavailable. Please contact system administrator.'
-      });
+    // Check backend availability
+    if (backend === 'docker') {
+      const isDockerRunning = await dockerService.checkDockerRunning();
+      if (!isDockerRunning) {
+        return res.status(500).json({
+          success: false,
+          message: 'Docker service unavailable. Please contact system administrator.'
+        });
+      }
     }
     
     // Check if there's already an active session for this student/project
@@ -71,9 +77,29 @@ router.post('/terminal/:projectId/start', protect, verifyProjectOwnership, async
       });
     }
     
-    // Start new container and session
-    // Pass student ID instead of admin ID
-    const session = await dockerService.startContainer(projectId, req.user.id, 'student');
+    // Start new session based on backend
+    let session;
+    if (backend === 'vm') {
+      // Start VM and attach project folder
+      const vmResult = await vmService.startVM(projectId, req.user.id, 'student');
+      
+      // Attach project files if they exist
+      if (req.project.files && req.project.files.length > 0) {
+        const projectPath = path.join(__dirname, '../../uploads/extracted/', projectId);
+        try {
+          await vmService.attachFolder(vmResult.sessionId, projectPath, '/workspace');
+          console.log(`[Student Routes] Attached project folder to VM: ${projectPath}`);
+        } catch (attachError) {
+          console.error('[Student Routes] Failed to attach folder:', attachError);
+          // Continue anyway - folder can be attached later if needed
+        }
+      }
+      
+      session = { sessionId: vmResult.sessionId };
+    } else {
+      // Start Docker container (existing logic)
+      session = await dockerService.startContainer(projectId, req.user.id, 'student');
+    }
     
     res.status(201).json({
       success: true,
@@ -112,8 +138,14 @@ router.post('/terminal/:sessionId/terminate', protect, async (req, res) => {
       });
     }
     
-    // Terminate container
-    const result = await dockerService.terminateContainer(sessionId);
+    // Terminate based on backend
+    let result;
+    if (session.backend === 'vm') {
+      await vmService.terminateVM(sessionId);
+      result = { message: 'VM terminal session terminated successfully' };
+    } else {
+      result = await dockerService.terminateContainer(sessionId);
+    }
     
     res.status(200).json({
       success: true,
@@ -155,7 +187,7 @@ router.get('/terminal/sessions', protect, async (req, res) => {
   }
 });
 
-// @desc    Get container port mappings for student
+// @desc    Get container/VM port mappings for student
 // @route   GET /api/student/terminal/:sessionId/ports
 // @access  Private (Student - own sessions only)
 router.get('/terminal/:sessionId/ports', protect, async (req, res) => {
@@ -176,18 +208,23 @@ router.get('/terminal/:sessionId/ports', protect, async (req, res) => {
       });
     }
     
-    // Get port mappings
-    const ports = await getContainerPorts(session.containerId);
+    // Get port mappings based on backend
+    let ports;
+    if (session.backend === 'vm') {
+      ports = await vmService.getVMPorts(sessionId);
+    } else {
+      ports = await getContainerPorts(session.containerId);
+    }
     
     res.json({
       success: true,
       data: { ports }
     });
   } catch (error) {
-    console.error('[Student Routes] Error getting container ports:', error);
+    console.error('[Student Routes] Error getting ports:', error);
     res.status(500).json({ 
       success: false,
-      message: 'Failed to get container ports' 
+      message: 'Failed to get ports' 
     });
   }
 });
