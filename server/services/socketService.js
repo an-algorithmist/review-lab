@@ -17,7 +17,7 @@ const cleanupInstanceResources = async (instanceId, reason) => {
     const instanceData = activeInstances.get(instanceId);
     if (instanceData) {
         const { stream, sessionId, backend } = instanceData;
-        console.log(`[Terminal Instance ${instanceId} / Session ${sessionId}] Cleaning up resources. Reason: ${reason}`);
+        console.log(`[Terminal Instance ${instanceId} / Session ${sessionId} / Backend: ${backend || 'unknown'}] Cleaning up resources. Reason: ${reason}`);
         if (stream) {
             try {
                 stream.removeAllListeners(); // Explicitly remove listeners
@@ -36,10 +36,17 @@ const cleanupInstanceResources = async (instanceId, reason) => {
             
             // If no more active instances, terminate session
             if (session.getActiveInstancesCount() === 0) {
-              if (backend === 'vm') {
-                await vmService.terminateVM(sessionId);
+              console.log(`[Terminal Instance ${instanceId}] No more active instances, terminating session`);
+              if (backend === 'vm' || session.backend === 'vm') {
+                console.log(`[Terminal Instance ${instanceId}] Terminating VM for session ${sessionId}`);
+                try {
+                  await vmService.terminateVM(sessionId);
+                  console.log(`[Terminal Instance ${instanceId}] VM terminated successfully`);
+                } catch (vmError) {
+                  console.error(`[Terminal Instance ${instanceId}] Error terminating VM:`, vmError);
+                }
               }
-              // Docker cleanup happens in route handler
+              // Docker cleanup happens in route handler or on session end
             }
           }
         } catch (error) {
@@ -231,42 +238,91 @@ const setupSocketServer = (io) => {
         `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - User ${socket.user._id} (${socket.user.role}) authorized for session ${sessionId}, instance ${instanceId}`
       );
 
-      // Verify container exists and is running before setting up instance
-      if (!session.containerId) {
-        console.error(
-          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Session ${sessionId} has no containerId`
-        );
-        socket.emit("error", { message: "Session has no valid container. Please restart the terminal." });
-        socket.disconnect();
-        return;
-      }
-
-      // Check if container actually exists
-      try {
-        const docker = dockerService.getDockerClient();
-        const container = docker.getContainer(session.containerId);
-        const containerInfo = await container.inspect();
-        
-        if (!containerInfo.State.Running) {
-          console.log(
-            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Container ${session.containerId} not running. Attempting restart...`
-          );
-          await container.start();
-          console.log(`[Terminal Connection @ ${connectionTimestamp}] Container ${session.containerId} restarted successfully`);
-        }
-      } catch (containerError) {
-        if (containerError.statusCode === 404) {
+      // Verify backend-specific resources exist
+      if (session.backend === 'vm') {
+        // For VM backend, check vmDomain and vmIp
+        if (!session.vmDomain || !session.vmIp) {
           console.error(
-            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Container ${session.containerId} not found. Session is invalid.`
+            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - VM session ${sessionId} missing vmDomain or vmIp`
+          );
+          socket.emit("error", { message: "VM session is incomplete. Please restart the terminal." });
+          socket.disconnect();
+          return;
+        }
+        
+        // Verify VM is still running
+        try {
+          const { exec } = require('child_process');
+          const util = require('util');
+          const execPromise = util.promisify(exec);
+          
+          const { stdout } = await execPromise(`virsh domstate ${session.vmDomain} 2>/dev/null || echo "not-found"`);
+          const vmState = stdout.trim();
+          
+          if (vmState !== 'running') {
+            console.error(
+              `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - VM ${session.vmDomain} not running (state: ${vmState})`
+            );
+            socket.emit("error", { 
+              message: "VM is not running. Please restart the terminal session.",
+              code: 'VM_NOT_RUNNING'
+            });
+            socket.disconnect();
+            return;
+          }
+          
+          console.log(
+            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - VM ${session.vmDomain} is running at ${session.vmIp}`
+          );
+        } catch (vmCheckError) {
+          console.error(
+            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Error checking VM state:`, vmCheckError
           );
           socket.emit("error", { 
-            message: "Container no longer exists. Please restart the terminal session.",
-            code: 'CONTAINER_NOT_FOUND'
+            message: "Failed to verify VM status. Please restart the terminal session.",
+            code: 'VM_CHECK_FAILED'
           });
           socket.disconnect();
           return;
         }
-        throw containerError;
+      } else {
+        // For Docker backend, check containerId
+        if (!session.containerId) {
+          console.error(
+            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Session ${sessionId} has no containerId`
+          );
+          socket.emit("error", { message: "Session has no valid container. Please restart the terminal." });
+          socket.disconnect();
+          return;
+        }
+
+        // Check if container actually exists
+        try {
+          const docker = dockerService.getDockerClient();
+          const container = docker.getContainer(session.containerId);
+          const containerInfo = await container.inspect();
+          
+          if (!containerInfo.State.Running) {
+            console.log(
+              `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Container ${session.containerId} not running. Attempting restart...`
+            );
+            await container.start();
+            console.log(`[Terminal Connection @ ${connectionTimestamp}] Container ${session.containerId} restarted successfully`);
+          }
+        } catch (containerError) {
+          if (containerError.statusCode === 404) {
+            console.error(
+              `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Container ${session.containerId} not found. Session is invalid.`
+            );
+            socket.emit("error", { 
+              message: "Container no longer exists. Please restart the terminal session.",
+              code: 'CONTAINER_NOT_FOUND'
+            });
+            socket.disconnect();
+            return;
+          }
+          throw containerError;
+        }
       }
 
       // Setup terminal instance
@@ -383,6 +439,7 @@ const setupVMTerminalInstance = async (socket, session, instanceId) => {
     sessionId: sessionId,
     stream: null,
     backend: 'vm',
+    sshConn: null,
     setupInProgress: true
   });
   
@@ -420,9 +477,9 @@ const setupVMTerminalInstance = async (socket, session, instanceId) => {
     await session.addInstance(instanceId, socket.id);
     await session.save();
     
-    // Disable echo
-    console.log(`[VM Terminal ${sessionId} / ${instanceId}] Disabling TTY echo.`);
-    stream.write('stty -echo\n');
+    // NOTE: No need for 'stty -echo' - client does not echo locally anymore
+    // Server echoes back naturally from SSH stream
+    console.log(`[VM Terminal ${sessionId} / ${instanceId}] Terminal ready for input (server-side echo only).`);
     
     // Stream event listeners
     stream.on('data', (chunk) => {
@@ -445,9 +502,7 @@ const setupVMTerminalInstance = async (socket, session, instanceId) => {
       socket.emit('error', { message: 'Terminal connection error: ' + error.message });
     });
     
-    // Socket event listeners
-    let lineBuffer = '';
-    
+    // Socket event listeners - simplified input handling
     socket.on('terminal-input', (data) => {
       const currentInstance = activeInstances.get(instanceId);
       if (!currentInstance || !currentInstance.stream || currentInstance.socket.id !== socket.id) {
@@ -455,33 +510,9 @@ const setupVMTerminalInstance = async (socket, session, instanceId) => {
       }
       const { stream: instanceStream } = currentInstance;
       
-      // Handle backspace
-      if (data === '\x7F') {
-        instanceStream.write(data);
-        lineBuffer = lineBuffer.slice(0, -1);
-        return;
-      }
-      
-      // Handle control characters
-      if (data.charCodeAt(0) < 32 && data !== '\n' && data !== '\r') {
-        instanceStream.write(data);
-        return;
-      }
-      
-      // Buffer and send complete lines
-      lineBuffer += data;
-      while (lineBuffer.includes('\n') || lineBuffer.includes('\r')) {
-        let lineEndIndex = lineBuffer.search(/[\n\r]/);
-        let commandToSend = lineBuffer.substring(0, lineEndIndex);
-        let nextCharIndex = lineEndIndex + 1;
-        if (lineBuffer[lineEndIndex] === '\r' && lineBuffer[nextCharIndex] === '\n') {
-          nextCharIndex++;
-        }
-        lineBuffer = lineBuffer.substring(nextCharIndex);
-        commandToSend += '\n';
-        instanceStream.write(commandToSend);
-        if (lineBuffer.length === 0) break;
-      }
+      // Simply forward all input to SSH stream
+      // The SSH shell handles echoing naturally
+      instanceStream.write(data);
     });
     
     socket.on('resize', ({ rows, cols }) => {
@@ -551,6 +582,7 @@ const setupDockerTerminalInstance = async (socket, session, instanceId) => {
     containerId: session.containerId,
     execId: null,
     stream: null,
+    backend: 'docker',
     setupInProgress: true,
   });
 
@@ -604,10 +636,11 @@ const setupDockerTerminalInstance = async (socket, session, instanceId) => {
       `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Instance registered in database.`
     );
 
+    // NOTE: No need for 'stty -echo' - client does not echo locally anymore
+    // Server echoes back naturally from Docker exec stream
     console.log(
-      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Disabling TTY echo.`
+      `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Terminal ready for input (server-side echo only).`
     );
-    stream.write("stty -echo\n");
 
     // Stream Event Listeners
     stream.on("data", (chunk) => {
@@ -654,8 +687,7 @@ const setupDockerTerminalInstance = async (socket, session, instanceId) => {
       });
     });
 
-    // Socket Event Listeners (Input, Resize)
-    let lineBuffer = "";
+    // Socket Event Listeners (Input, Resize) - simplified input handling
     socket.on("terminal-input", (data) => {
       const inputTimestamp = new Date().toISOString();
       const currentInstance = activeInstances.get(instanceId);
@@ -671,42 +703,12 @@ const setupDockerTerminalInstance = async (socket, session, instanceId) => {
       }
       const { stream: instanceStream } = currentInstance;
       
-      if (data === "\x7F") {
-        console.log(
-          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Received Backspace. Sending.`
-        );
-        instanceStream.write(data);
-        lineBuffer = lineBuffer.slice(0, -1);
-        return;
-      } else if (data.charCodeAt(0) < 32 && data !== "\n" && data !== "\r") {
-        console.log(
-          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Received Control Char. Sending.`
-        );
-        instanceStream.write(data);
-        return;
-      }
-      lineBuffer += data;
-      while (lineBuffer.includes("\n") || lineBuffer.includes("\r")) {
-        let lineEndIndex = lineBuffer.search(/[\n\r]/);
-        let commandToSend = lineBuffer.substring(0, lineEndIndex);
-        let nextCharIndex = lineEndIndex + 1;
-        if (
-          lineBuffer[lineEndIndex] === "\r" &&
-          lineBuffer[nextCharIndex] === "\n"
-        ) {
-          nextCharIndex++;
-        }
-        lineBuffer = lineBuffer.substring(nextCharIndex);
-        commandToSend += "\n";
-        console.log(
-          `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Sending command: "${commandToSend.replace(
-            /\n/g,
-            "\\n"
-          )}"`
-        );
-        instanceStream.write(commandToSend);
-        if (lineBuffer.length === 0) break;
-      }
+      // Simply forward all input to Docker exec stream
+      // The shell handles echoing naturally
+      console.log(
+        `[Terminal ${sessionId} / ${instanceId} @ ${inputTimestamp}] Forwarding ${data.length} bytes (first char code: ${data.charCodeAt(0)})`
+      );
+      instanceStream.write(data);
     });
 
     socket.on("resize", async (data) => {

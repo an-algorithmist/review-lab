@@ -16,7 +16,20 @@ import {
   Plus,
   FilePlus,
   FolderPlus,
-  Trash2
+  Trash2,
+  Edit2,
+  Copy,
+  Move,
+  Upload,
+  Download,
+  Archive,
+  Search,
+  FileText,
+  FileJson,
+  FileType,
+  Image,
+  Database,
+  Settings
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
@@ -63,6 +76,66 @@ const getLanguageFromFilename = (filename) => {
   return languageMap[ext] || 'plaintext';
 };
 
+// Helper to get file type icon
+const getFileIcon = (filename) => {
+  if (!filename) return { icon: File, color: '#a1a1a6' };
+  
+  const ext = filename.split('.').pop().toLowerCase();
+  
+  // Icon mappings with colors
+  const iconMap = {
+    // JavaScript/TypeScript
+    js: { icon: FileCode, color: '#F7DF1E' },
+    jsx: { icon: FileCode, color: '#61DAFB' },
+    ts: { icon: FileCode, color: '#3178C6' },
+    tsx: { icon: FileCode, color: '#3178C6' },
+    
+    // Python
+    py: { icon: FileCode, color: '#3776AB' },
+    
+    // Web
+    html: { icon: FileCode, color: '#E34F26' },
+    css: { icon: FileCode, color: '#1572B6' },
+    scss: { icon: FileCode, color: '#CC6699' },
+    less: { icon: FileCode, color: '#1D365D' },
+    
+    // Data
+    json: { icon: FileJson, color: '#FFA000' },
+    xml: { icon: FileType, color: '#0060AC' },
+    yaml: { icon: FileType, color: '#CB171E' },
+    yml: { icon: FileType, color: '#CB171E' },
+    
+    // Documents
+    md: { icon: FileText, color: '#083FA1' },
+    txt: { icon: FileText, color: '#a1a1a6' },
+    tex: { icon: FileText, color: '#008080' },
+    
+    // Images
+    png: { icon: Image, color: '#FF6B6B' },
+    jpg: { icon: Image, color: '#FF6B6B' },
+    jpeg: { icon: Image, color: '#FF6B6B' },
+    gif: { icon: Image, color: '#FF6B6B' },
+    svg: { icon: Image, color: '#FFB86C' },
+    webp: { icon: Image, color: '#FF6B6B' },
+    
+    // Database
+    sql: { icon: Database, color: '#00758F' },
+    db: { icon: Database, color: '#00758F' },
+    
+    // Config
+    env: { icon: Settings, color: '#ECD53F' },
+    config: { icon: Settings, color: '#6B7280' },
+    ini: { icon: Settings, color: '#6B7280' },
+    toml: { icon: Settings, color: '#6B7280' },
+    
+    // Shell
+    sh: { icon: TerminalIcon, color: '#89E051' },
+    bash: { icon: TerminalIcon, color: '#89E051' },
+  };
+  
+  return iconMap[ext] || { icon: File, color: '#a1a1a6' };
+};
+
 const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   // File management states
   const [files, setFiles] = useState([]);
@@ -92,6 +165,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const [terminalSessionId, setTerminalSessionId] = useState(null);
   const [showTerminalCloseConfirm, setShowTerminalCloseConfirm] = useState(false);
   const [instanceToClose, setInstanceToClose] = useState(null);
+  const [isStartingTerminal, setIsStartingTerminal] = useState(false);
   
   // Multi-instance terminal refs (Maps keyed by instanceId)
   const terminalRefs = useRef(new Map());
@@ -123,20 +197,49 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   const [currentFolder, setCurrentFolder] = useState('');
   const [itemToDelete, setItemToDelete] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
+  
+  // New file operations states
+  const [showRenameModal, setShowRenameModal] = useState(false);
+  const [itemToRename, setItemToRename] = useState(null);
+  const [newName, setNewName] = useState('');
+  
+  const [showMoveModal, setShowMoveModal] = useState(false);
+  const [showCopyModal, setShowCopyModal] = useState(false);
+  const [itemToMove, setItemToMove] = useState(null);
+  const [itemToCopy, setItemToCopy] = useState(null);
+  const [destinationPath, setDestinationPath] = useState('');
+  
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadTarget, setUploadTarget] = useState('');
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filteredFiles, setFilteredFiles] = useState([]);
+  
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
-    loadProjectFiles();
+    loadProjectFiles(true); // Show toast on initial load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   // Note: Terminal cleanup is handled in separate useEffect near terminal functions
 
-  const loadProjectFiles = async () => {
+  const loadProjectFiles = async (showToast = false) => {
     try {
       setLoading(true);
       const res = await axios.get(`/api/projects/${projectId}/files`);
-      setFiles(res.data.files || []);
-      toast.success('Project files loaded');
+      const filesData = res.data.files || [];
+      console.log('[IDE] Loaded files: %d root items', filesData.length);
+      // Log first level paths for debugging
+      filesData.forEach(item => {
+        console.log('[IDE] Root item:', item.name, 'type:', item.type, 'path:', item.path);
+      });
+      setFiles(filesData);
+      if (showToast) {
+        toast.success('Project files loaded');
+      }
     } catch (error) {
       console.error('Error loading files:', error);
       toast.error(error.response?.data?.message || 'Failed to load project files');
@@ -215,17 +318,38 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       return;
     }
 
+    const targetFolder = currentFolder; // Capture current folder before clearing
+    
     try {
-      const filePath = currentFolder ? `${currentFolder}/${newFileName}` : newFileName;
+      const filePath = targetFolder ? `${targetFolder}/${newFileName}` : newFileName;
       await axios.post(`/api/projects/${projectId}/files/${encodeURIComponent(filePath)}`, {
         content: ''
       });
       
       toast.success('File created successfully');
+      
       setShowCreateFileModal(false);
       setNewFileName('');
       setCurrentFolder('');
-      loadProjectFiles();
+      
+      // Load files first, THEN expand folders
+      await loadProjectFiles(); 
+      
+      // Expand all parent folders to make the new file visible
+      if (targetFolder) {
+        const folderParts = targetFolder.split('/');
+        const foldersToExpand = [];
+        for (let i = 0; i < folderParts.length; i++) {
+          foldersToExpand.push(folderParts.slice(0, i + 1).join('/'));
+        }
+        console.log('[IDE] Expanding folders:', foldersToExpand);
+        setExpandedFolders(prev => {
+          const newSet = new Set(prev);
+          foldersToExpand.forEach(folder => newSet.add(folder));
+          console.log('[IDE] Expanded folders now:', Array.from(newSet));
+          return newSet;
+        });
+      }
     } catch (error) {
       console.error('Error creating file:', error);
       toast.error(error.response?.data?.message || 'Failed to create file');
@@ -239,15 +363,34 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
       return;
     }
 
+    const targetFolder = currentFolder; // Capture current folder before clearing
+    
     try {
-      const folderPath = currentFolder ? `${currentFolder}/${newFolderName}` : newFolderName;
+      const folderPath = targetFolder ? `${targetFolder}/${newFolderName}` : newFolderName;
       await axios.post(`/api/projects/${projectId}/folders/${encodeURIComponent(folderPath)}`);
       
       toast.success('Folder created successfully');
+      
       setShowCreateFolderModal(false);
       setNewFolderName('');
       setCurrentFolder('');
-      loadProjectFiles();
+      
+      // Load files first, THEN expand folders
+      await loadProjectFiles();
+      
+      // Expand all parent folders including the newly created one
+      const folderParts = folderPath.split('/');
+      const foldersToExpand = [];
+      for (let i = 0; i < folderParts.length; i++) {
+        foldersToExpand.push(folderParts.slice(0, i + 1).join('/'));
+      }
+      console.log('[IDE] Expanding folders:', foldersToExpand);
+      setExpandedFolders(prev => {
+        const newSet = new Set(prev);
+        foldersToExpand.forEach(folder => newSet.add(folder));
+        console.log('[IDE] Expanded folders now:', Array.from(newSet));
+        return newSet;
+      });
     } catch (error) {
       console.error('Error creating folder:', error);
       toast.error(error.response?.data?.message || 'Failed to create folder');
@@ -283,6 +426,218 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     }
   };
 
+  // Rename file or folder
+  const handleRename = async () => {
+    if (!itemToRename || !newName.trim()) {
+      toast.error('Please enter a valid name');
+      return;
+    }
+
+    try {
+      const res = await axios.patch(`/api/projects/${projectId}/rename`, {
+        oldPath: itemToRename.path,
+        newName: newName.trim(),
+        type: itemToRename.type
+      });
+
+      toast.success('Renamed successfully');
+      setShowRenameModal(false);
+      setItemToRename(null);
+      setNewName('');
+      
+      // If renamed file is currently open, update the selected file
+      if (selectedFile && selectedFile.path === itemToRename.path) {
+        setSelectedFile({
+          ...selectedFile,
+          name: newName.trim(),
+          path: res.data.newPath
+        });
+      }
+      
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error renaming item:', error);
+      toast.error(error.response?.data?.message || 'Failed to rename item');
+    }
+  };
+
+  // Move file or folder
+  const handleMove = async () => {
+    if (!itemToMove || !destinationPath.trim()) {
+      toast.error('Please enter a destination path');
+      return;
+    }
+
+    try {
+      const fileName = itemToMove.name;
+      const destPath = destinationPath.trim() === '/' || !destinationPath.trim() 
+        ? fileName 
+        : `${destinationPath.trim()}/${fileName}`;
+
+      await axios.patch(`/api/projects/${projectId}/move`, {
+        sourcePath: itemToMove.path,
+        destinationPath: destPath
+      });
+
+      toast.success('Moved successfully');
+      setShowMoveModal(false);
+      setItemToMove(null);
+      setDestinationPath('');
+      
+      // If moved file is currently open, clear it
+      if (selectedFile && selectedFile.path === itemToMove.path) {
+        setSelectedFile(null);
+        setFileContent('');
+        setOriginalContent('');
+      }
+      
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error moving item:', error);
+      toast.error(error.response?.data?.message || 'Failed to move item');
+    }
+  };
+
+  // Copy file or folder
+  const handleCopy = async () => {
+    if (!itemToCopy || !destinationPath.trim()) {
+      toast.error('Please enter a destination path');
+      return;
+    }
+
+    try {
+      const fileName = itemToCopy.name;
+      const destPath = destinationPath.trim() === '/' || !destinationPath.trim() 
+        ? `${fileName}_copy` 
+        : `${destinationPath.trim()}/${fileName}`;
+
+      await axios.post(`/api/projects/${projectId}/copy`, {
+        sourcePath: itemToCopy.path,
+        destinationPath: destPath
+      });
+
+      toast.success('Copied successfully');
+      setShowCopyModal(false);
+      setItemToCopy(null);
+      setDestinationPath('');
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error copying item:', error);
+      toast.error(error.response?.data?.message || 'Failed to copy item');
+    }
+  };
+
+  // Upload files
+  const handleUpload = async () => {
+    if (!selectedFiles || selectedFiles.length === 0) {
+      toast.error('Please select files to upload');
+      return;
+    }
+
+    try {
+      setUploading(true);
+      const formData = new FormData();
+      
+      for (const file of selectedFiles) {
+        formData.append('files', file);
+      }
+      
+      formData.append('targetPath', uploadTarget);
+
+      const res = await axios.post(`/api/projects/${projectId}/upload`, formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        }
+      });
+
+      toast.success(res.data.message || 'Files uploaded successfully');
+      setShowUploadModal(false);
+      setSelectedFiles([]);
+      setUploadTarget('');
+      loadProjectFiles();
+    } catch (error) {
+      console.error('Error uploading files:', error);
+      toast.error(error.response?.data?.message || 'Failed to upload files');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Download single file
+  const handleDownloadFile = async (file) => {
+    try {
+      const res = await axios.get(`/api/projects/${projectId}/download/${encodeURIComponent(file.path)}`, {
+        responseType: 'blob'
+      });
+
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', file.name);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      toast.success('File downloaded successfully');
+    } catch (error) {
+      console.error('Error downloading file:', error);
+      toast.error(error.response?.data?.message || 'Failed to download file');
+    }
+  };
+
+  // Download entire project as ZIP
+  const handleDownloadProject = async () => {
+    try {
+      const res = await axios.get(`/api/projects/${projectId}/download-zip`, {
+        responseType: 'blob'
+      });
+
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `project_${projectId}_${Date.now()}.zip`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      toast.success('Project downloaded successfully');
+    } catch (error) {
+      console.error('Error downloading project:', error);
+      toast.error(error.response?.data?.message || 'Failed to download project');
+    }
+  };
+
+  // Search files
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setFilteredFiles([]);
+      return;
+    }
+
+    const searchInFiles = (fileList, query) => {
+      const results = [];
+      const lowerQuery = query.toLowerCase();
+
+      const traverse = (items) => {
+        for (const item of items) {
+          if (item.name.toLowerCase().includes(lowerQuery)) {
+            results.push(item);
+          }
+          if (item.type === 'directory' && item.children) {
+            traverse(item.children);
+          }
+        }
+      };
+
+      traverse(fileList);
+      return results;
+    };
+
+    setFilteredFiles(searchInFiles(files, searchQuery));
+  }, [searchQuery, files]);
+
   // Open context menu
   const handleContextMenu = (e, item) => {
     e.preventDefault();
@@ -315,31 +670,56 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     if (socket) {
       socket.disconnect();
       socketRefs.current.delete(instanceId);
+      console.log(`[IDE Terminal] Socket disconnected for ${instanceId}`);
     }
     
     // Dispose xterm
     const xterm = xtermRefs.current.get(instanceId);
     if (xterm) {
-      xterm.dispose();
-      xtermRefs.current.delete(instanceId);
+      try {
+        xterm.dispose();
+        xtermRefs.current.delete(instanceId);
+        console.log(`[IDE Terminal] XTerm disposed for ${instanceId}`);
+      } catch (error) {
+        console.error(`[IDE Terminal] Error disposing xterm for ${instanceId}:`, error);
+      }
     }
     
     // Clear other refs
     fitAddonRefs.current.delete(instanceId);
     terminalRefs.current.delete(instanceId);
     
-    // Remove from state
-    setTerminalInstances(prev => prev.filter(inst => inst.id !== instanceId));
+    // Update state: remove instance and switch active terminal if needed
+    setTerminalInstances(prev => {
+      const newInstances = prev.filter(inst => inst.id !== instanceId);
+      console.log(`[IDE Terminal] Instances after cleanup: ${newInstances.length}`);
+      return newInstances;
+    });
     
-    // Update active terminal if needed
+    // Update active terminal if the closed one was active
     setActiveTerminalId(prev => {
       if (prev === instanceId) {
-        const remaining = terminalInstances.filter(inst => inst.id !== instanceId);
-        return remaining.length > 0 ? remaining[0].id : null;
+        // Get remaining instances from state
+        setTerminalInstances(current => {
+          const remaining = current.filter(inst => inst.id !== instanceId);
+          const newActiveId = remaining.length > 0 ? remaining[0].id : null;
+          console.log(`[IDE Terminal] Switching active terminal from ${instanceId} to ${newActiveId}`);
+          // Return current to avoid modifying state here
+          return current;
+        });
+        
+        // Use a more reliable way to get the next terminal
+        const remainingIds = Array.from(xtermRefs.current.keys()).filter(id => id !== instanceId);
+        const newActiveId = remainingIds.length > 0 ? remainingIds[0] : null;
+        console.log(`[IDE Terminal] New active terminal: ${newActiveId}`);
+        return newActiveId;
       }
       return prev;
     });
-  }, [terminalInstances]);
+    
+    console.log(`[IDE Terminal] Cleanup complete for ${instanceId}`);
+    toast.success('Terminal closed');
+  }, []);
 
   // Initialize a single terminal instance
   const initializeTerminalInstance = useCallback(async (instanceId, sessionId) => {
@@ -388,14 +768,67 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
       term.writeln('\x1b[36mConnecting to terminal session...\x1b[0m');
 
+      // Get fresh token (in case it expired)
+      let token = localStorage.getItem('token');
+      const refreshToken = localStorage.getItem('refreshToken');
+      
+      // Validate token isn't expired
+      try {
+        const tokenPayload = JSON.parse(atob(token.split('.')[1]));
+        const expiresAt = tokenPayload.exp * 1000; // Convert to milliseconds
+        const now = Date.now();
+        
+        if (expiresAt < now) {
+          console.warn(`[IDE Terminal Init] Token expired at ${new Date(expiresAt).toISOString()}, attempting refresh...`);
+          term.writeln('\x1b[33mToken expired, refreshing...\x1b[0m');
+          
+          if (!refreshToken) {
+            console.error(`[IDE Terminal Init] No refresh token available`);
+            term.writeln('\x1b[31mSession expired. Please refresh the page and log in again.\x1b[0m');
+            toast.error('Your session has expired. Please refresh the page (F5) and log in again.');
+            cleanupTerminalInstance(instanceId);
+            return;
+          }
+          
+          // Try to refresh token
+          try {
+            const refreshRes = await axios.post('/api/auth/refresh', { refreshToken });
+            if (refreshRes.data.success && refreshRes.data.token) {
+              token = refreshRes.data.token;
+              localStorage.setItem('token', token);
+              if (refreshRes.data.refreshToken) {
+                localStorage.setItem('refreshToken', refreshRes.data.refreshToken);
+              }
+              term.writeln('\x1b[32mToken refreshed successfully\x1b[0m');
+              console.log(`[IDE Terminal Init] Token refreshed successfully`);
+            } else {
+              throw new Error('Token refresh failed');
+            }
+          } catch (refreshError) {
+            console.error(`[IDE Terminal Init] Token refresh failed:`, refreshError);
+            term.writeln('\x1b[31mSession expired. Please refresh the page (F5) and log in again.\x1b[0m');
+            toast.error('Your session has expired. Please refresh the page (F5) and log in again.');
+            cleanupTerminalInstance(instanceId);
+            return;
+          }
+        } else {
+          const minutesLeft = Math.floor((expiresAt - now) / 60000);
+          console.log(`[IDE Terminal Init] Token valid for ${minutesLeft} more minutes`);
+        }
+      } catch (tokenError) {
+        console.error(`[IDE Terminal Init] Error validating token:`, tokenError);
+        // Token might be malformed, but let's try anyway
+      }
+
       // Connect to socket with instanceId
-      const token = localStorage.getItem('token');
       const socket = io('/terminal', {
         query: { 
           sessionId,
           instanceId,
           token
         },
+        reconnection: false, // Don't auto-reconnect with potentially stale token
+        timeout: 10000 // 10 second timeout
       });
 
       socket.on('connect', () => {
@@ -405,12 +838,27 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         );
       });
 
+      socket.on('connect_error', (error) => {
+        console.error(`[IDE Terminal Socket] Instance ${instanceId} connection error:`, error);
+        const xterm = xtermRefs.current.get(instanceId);
+        if (xterm) {
+          xterm.writeln('\r\n\x1b[31mConnection failed. Your session may have expired.\x1b[0m');
+          xterm.writeln('\x1b[33mPlease refresh the page and log in again.\x1b[0m');
+        }
+        toast.error('Terminal connection failed. Please refresh and log in again.');
+        cleanupTerminalInstance(instanceId);
+      });
+
       socket.on('connected', (data) => {
         console.log(`[IDE Terminal Socket] Instance ${instanceId} session connected:`, data);
         const xterm = xtermRefs.current.get(instanceId);
         if (xterm) {
           xterm.writeln('\x1b[32mTerminal ready!\x1b[0m');
         }
+        
+        // Clear loading state
+        setIsStartingTerminal(false);
+        
         // Get initial prompt
         setTimeout(() => {
           if (socket.connected) {
@@ -457,37 +905,19 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         );
       });
 
-      // Handle terminal input - with client-side echo for immediate feedback
+      // Handle terminal input - NO client-side echo (server echoes back)
       term.onData((data) => {
         if (!socket || !socket.connected) {
           console.warn(`[IDE Terminal Input] Instance ${instanceId} - socket not connected`);
           return;
         }
 
-        const code = data.charCodeAt(0);
         const timestamp = new Date().toLocaleTimeString();
-
-        // Handle special keys
-        if (data === "\r") {
-          // Enter key - send newline and move cursor
-          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Enter pressed, sending newline`);
-          term.write("\r\n");
-          socket.emit('terminal-input', "\n");
-        } else if (data === "\x7F") {
-          // Backspace - delete character visually and send to server
-          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Backspace pressed`);
-          term.write("\b \b");
-          socket.emit('terminal-input', data);
-        } else if (code < 32) {
-          // Control characters (Ctrl+C, Ctrl+D, etc.) - send directly
-          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Control char (code: ${code})`);
-          socket.emit('terminal-input', data);
-        } else {
-          // Printable characters - echo locally and send to server
-          console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Printable char: "${data}" (code: ${code})`);
-          term.write(data);
-          socket.emit('terminal-input', data);
-        }
+        
+        // Send ALL input to server without local echo
+        // The server will echo back appropriately
+        console.log(`[IDE Terminal ${timestamp}] Instance ${instanceId} - Sending ${data.length} bytes (code: ${data.charCodeAt(0)})`);
+        socket.emit('terminal-input', data);
       });
 
       socketRefs.current.set(instanceId, socket);
@@ -528,18 +958,27 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   // Start terminal session (creates first terminal)
   const handleStartTerminal = useCallback(async () => {
-    if (terminalInstances.length > 0 || terminalSessionId) {
-      console.log('[IDE Terminal] Session already active');
+    if (terminalInstances.length > 0 || terminalSessionId || isStartingTerminal) {
+      console.log('[IDE Terminal] Session already active or starting');
       return;
     }
 
     try {
       console.log('[IDE Terminal] Starting terminal session...');
+      setIsStartingTerminal(true);
+      
+      const startTime = Date.now();
+      console.log(`[IDE Terminal Timing] Start time: ${new Date(startTime).toISOString()}`);
+      
       const endpoint = userRole === 'admin' 
         ? `/api/admin/terminal/${projectId}/start`
         : `/api/student/terminal/${projectId}/start`;
       
+      console.log(`[IDE Terminal Timing] Sending request to ${endpoint}...`);
       const res = await axios.post(endpoint);
+      const requestTime = Date.now() - startTime;
+      console.log(`[IDE Terminal Timing] Request completed in ${requestTime}ms`);
+      
       const sessionId = res.data.data.sessionId;
       console.log('[IDE Terminal] Session ID received:', sessionId);
       setTerminalSessionId(sessionId);
@@ -551,15 +990,17 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
       // Initialize after DOM update
       setTimeout(() => {
+        console.log(`[IDE Terminal Timing] Initializing terminal instance after ${Date.now() - startTime}ms`);
         initializeTerminalInstance(instanceId, sessionId);
       }, 100);
 
       toast.success('Terminal session started');
     } catch (error) {
       console.error('[IDE Terminal] Error starting session:', error);
-      toast.error('Failed to start terminal session');
+      toast.error(error.response?.data?.message || 'Failed to start terminal session');
+      setIsStartingTerminal(false);
     }
-  }, [terminalInstances, terminalSessionId, projectId, userRole, initializeTerminalInstance]);
+  }, [terminalInstances, terminalSessionId, isStartingTerminal, projectId, userRole, initializeTerminalInstance]);
 
   // Create new terminal instance (in same container)
   const createNewTerminalInstance = useCallback(async () => {
@@ -602,14 +1043,16 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     console.log(`[IDE Terminal] Closing instance ${instanceToClose}`);
     const socket = socketRefs.current.get(instanceToClose);
     if (socket && socket.connected) {
+      // Emit close event to server
       socket.emit('close-instance', (response) => {
         if (response?.success) {
-          console.log(`[IDE Terminal] Instance ${instanceToClose} closed successfully`);
+          console.log(`[IDE Terminal] Server confirmed instance ${instanceToClose} closed`);
         }
       });
-    } else {
-      cleanupTerminalInstance(instanceToClose);
     }
+    
+    // Always cleanup the instance from frontend immediately
+    cleanupTerminalInstance(instanceToClose);
 
     setShowTerminalCloseConfirm(false);
     setInstanceToClose(null);
@@ -897,6 +1340,8 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         );
       } else {
         // File
+        const { icon: FileIcon, color: iconColor } = getFileIcon(item.name);
+        
         return (
           <div
             key={`${item.path}-${index}`}
@@ -912,24 +1357,48 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               className="flex items-center gap-2 flex-1"
               onClick={() => loadFileContent(item)}
             >
-              <File className="w-4 h-4 flex-shrink-0" />
+              <FileIcon className="w-4 h-4 flex-shrink-0" style={{ color: iconColor }} />
               <span className="text-xs flex-1 truncate">{item.name}</span>
               {isModified && selectedFile?.path === item.path && (
                 <span className="text-orange-400">●</span>
               )}
             </div>
-            {/* Delete button - visible on hover */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setItemToDelete(item);
-                setShowDeleteConfirm(true);
-              }}
-              className="hidden group-hover:block p-1 rounded hover:bg-red-500/20"
-              title="Delete File"
-            >
-              <Trash2 className="w-3 h-3 text-red-400" />
-            </button>
+            {/* Action buttons - visible on hover */}
+            <div className="hidden group-hover:flex items-center gap-1">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDownloadFile(item);
+                }}
+                className="p-1 rounded hover:bg-blue-500/20"
+                title="Download File"
+              >
+                <Download className="w-3 h-3 text-blue-400" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setItemToRename(item);
+                  setNewName(item.name);
+                  setShowRenameModal(true);
+                }}
+                className="p-1 rounded hover:bg-yellow-500/20"
+                title="Rename File"
+              >
+                <Edit2 className="w-3 h-3 text-yellow-400" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setItemToDelete(item);
+                  setShowDeleteConfirm(true);
+                }}
+                className="p-1 rounded hover:bg-red-500/20"
+                title="Delete File"
+              >
+                <Trash2 className="w-3 h-3 text-red-400" />
+              </button>
+            </div>
           </div>
         );
       }
@@ -1011,6 +1480,23 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                     <FolderPlus className="w-3.5 h-3.5 text-green-400" />
                   </button>
                   <button
+                    onClick={() => {
+                      setUploadTarget('');
+                      setShowUploadModal(true);
+                    }}
+                    className="p-1 rounded hover:bg-indigo-500/20"
+                    title="Upload Files"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-indigo-400" />
+                  </button>
+                  <button
+                    onClick={handleDownloadProject}
+                    className="p-1 rounded hover:bg-cyan-500/20"
+                    title="Download Project as ZIP"
+                  >
+                    <Archive className="w-3.5 h-3.5 text-cyan-400" />
+                  </button>
+                  <button
                     onClick={loadProjectFiles}
                     className="p-1 rounded hover:bg-purple-500/20"
                     title="Refresh"
@@ -1034,6 +1520,28 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               )}
             </button>
           </div>
+          
+          {/* Search Bar */}
+          {!sidebarCollapsed && (
+            <div className="px-2 py-2" style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+              <div className="relative">
+                <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 w-3.5 h-3.5" style={{ color: '#a1a1a6' }} />
+                <input
+                  type="text"
+                  placeholder="Search files..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    color: '#f5f5f7',
+                    outline: 'none'
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* File Tree */}
           {!sidebarCollapsed && (
@@ -1041,6 +1549,40 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
               {loading ? (
                 <div className="flex justify-center py-8">
                   <Loader2 className="w-5 h-5 animate-spin" style={{ color: '#667eea' }} />
+                </div>
+              ) : searchQuery.trim() ? (
+                <div className="space-y-1">
+                  {filteredFiles.length > 0 ? (
+                    <>
+                      <div className="text-xs px-2 py-1" style={{ color: '#a1a1a6' }}>
+                        {filteredFiles.length} result{filteredFiles.length !== 1 ? 's' : ''} found
+                      </div>
+                      {filteredFiles.map((item, index) => {
+                        const { icon: FileIcon, color: iconColor } = item.type === 'directory' 
+                          ? { icon: FolderOpen, color: '#667eea' }
+                          : getFileIcon(item.name);
+                        
+                        return (
+                          <div
+                            key={`search-${item.path}-${index}`}
+                            className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors ${
+                              selectedFile?.path === item.path
+                                ? 'bg-[#37373d] text-white'
+                                : 'text-gray-400 hover:bg-[#2a2d2e]'
+                            }`}
+                            onClick={() => item.type === 'file' ? loadFileContent(item) : toggleFolder(item.path)}
+                          >
+                            <FileIcon className="w-4 h-4 flex-shrink-0" style={{ color: iconColor }} />
+                            <span className="text-xs flex-1 truncate">{item.path}</span>
+                          </div>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <div className="text-xs text-center py-8" style={{ color: '#a1a1a6' }}>
+                      No files found matching "{searchQuery}"
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -1294,20 +1836,35 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 {terminalInstances.length === 0 ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: '#000' }}>
                     <TerminalIcon className="w-16 h-16 mb-4" style={{ color: '#667eea', opacity: 0.3 }} />
-                    <p className="text-base mb-4" style={{ color: '#f5f5f7' }}>No Active Terminals</p>
+                    <p className="text-base mb-4" style={{ color: '#f5f5f7' }}>
+                      {isStartingTerminal ? 'Starting Terminal...' : 'No Active Terminals'}
+                    </p>
                     <button
                       onClick={handleStartTerminal}
-                      className="px-4 py-2 rounded-lg transition-all flex items-center gap-2"
+                      disabled={isStartingTerminal}
+                      className="px-4 py-2 rounded-lg transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{
                         background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                         color: '#f5f5f7'
                       }}
                     >
-                      <TerminalIcon className="w-4 h-4" />
-                      Launch Terminal
+                      {isStartingTerminal ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Starting...
+                        </>
+                      ) : (
+                        <>
+                          <TerminalIcon className="w-4 h-4" />
+                          Launch Terminal
+                        </>
+                      )}
                     </button>
                     <p className="text-xs mt-3" style={{ color: '#a1a1a6' }}>
-                      Run multiple terminals in the same container
+                      {isStartingTerminal 
+                        ? 'Initializing VM and preparing workspace...' 
+                        : 'Run multiple terminals in the same container'
+                      }
                     </p>
                   </div>
                 ) : (
@@ -1823,6 +2380,345 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         </div>
       )}
 
+      {/* Rename Modal */}
+      {showRenameModal && itemToRename && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(234, 179, 8, 0.2)' }}>
+                <Edit2 className="w-6 h-6" style={{ color: '#eab308' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Rename {itemToRename.type === 'directory' ? 'Folder' : 'File'}
+                </h3>
+                <p className="text-sm mb-4" style={{ color: '#a1a1a6' }}>
+                  Current: {itemToRename.name}
+                </p>
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleRename()}
+                  placeholder="Enter new name"
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.1)',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    color: '#f5f5f7'
+                  }}
+                />
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowRenameModal(false);
+                  setItemToRename(null);
+                  setNewName('');
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleRename}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #eab308 0%, #ca8a04 100%)',
+                  color: '#fff'
+                }}
+              >
+                Rename
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Move Modal */}
+      {showMoveModal && itemToMove && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(168, 85, 247, 0.2)' }}>
+                <Move className="w-6 h-6" style={{ color: '#a855f7' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Move {itemToMove.type === 'directory' ? 'Folder' : 'File'}
+                </h3>
+                <p className="text-sm mb-4" style={{ color: '#a1a1a6' }}>
+                  Moving: {itemToMove.name}
+                </p>
+                <input
+                  type="text"
+                  value={destinationPath}
+                  onChange={(e) => setDestinationPath(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleMove()}
+                  placeholder="Destination path (e.g., folder/subfolder)"
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.1)',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    color: '#f5f5f7'
+                  }}
+                />
+                <p className="text-xs mt-2" style={{ color: '#6b7280' }}>
+                  Leave empty for root, or use "/" for root
+                </p>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowMoveModal(false);
+                  setItemToMove(null);
+                  setDestinationPath('');
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleMove}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #a855f7 0%, #9333ea 100%)',
+                  color: '#fff'
+                }}
+              >
+                Move
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Copy Modal */}
+      {showCopyModal && itemToCopy && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(6, 182, 212, 0.2)' }}>
+                <Copy className="w-6 h-6" style={{ color: '#06b6d4' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Copy {itemToCopy.type === 'directory' ? 'Folder' : 'File'}
+                </h3>
+                <p className="text-sm mb-4" style={{ color: '#a1a1a6' }}>
+                  Copying: {itemToCopy.name}
+                </p>
+                <input
+                  type="text"
+                  value={destinationPath}
+                  onChange={(e) => setDestinationPath(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleCopy()}
+                  placeholder="Destination path (e.g., folder/subfolder)"
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.1)',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    color: '#f5f5f7'
+                  }}
+                />
+                <p className="text-xs mt-2" style={{ color: '#6b7280' }}>
+                  Leave empty to copy to root with "_copy" suffix
+                </p>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowCopyModal(false);
+                  setItemToCopy(null);
+                  setDestinationPath('');
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCopy}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90"
+                style={{
+                  background: 'linear-gradient(135deg, #06b6d4 0%, #0891b2 100%)',
+                  color: '#fff'
+                }}
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload Modal */}
+      {showUploadModal && (
+        <div className="fixed inset-0 flex items-center justify-center" style={{ 
+          background: 'rgba(0, 0, 0, 0.8)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 100002 
+        }}>
+          <div 
+            className="rounded-2xl p-6 max-w-md w-full mx-4"
+            style={{
+              background: 'rgba(30, 30, 30, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div className="flex items-start gap-4 mb-6">
+              <div className="p-3 rounded-full" style={{ background: 'rgba(99, 102, 241, 0.2)' }}>
+                <Upload className="w-6 h-6" style={{ color: '#6366f1' }} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold mb-2" style={{ color: '#f5f5f7' }}>
+                  Upload Files
+                </h3>
+                <p className="text-sm mb-4" style={{ color: '#a1a1a6' }}>
+                  {uploadTarget ? `Upload to: ${uploadTarget}` : 'Upload to project root'}
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+                  className="hidden"
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full px-4 py-3 rounded-lg border-2 border-dashed transition-all hover:border-indigo-500"
+                  style={{
+                    borderColor: 'rgba(255, 255, 255, 0.2)',
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    color: '#a1a1a6'
+                  }}
+                >
+                  <div className="flex flex-col items-center gap-2">
+                    <Upload className="w-8 h-8" style={{ color: '#6366f1' }} />
+                    <span className="text-sm">Click to select files</span>
+                  </div>
+                </button>
+                {selectedFiles.length > 0 && (
+                  <div className="mt-4 space-y-2">
+                    <p className="text-xs font-semibold" style={{ color: '#a1a1a6' }}>
+                      Selected files ({selectedFiles.length}):
+                    </p>
+                    <div className="max-h-32 overflow-y-auto space-y-1">
+                      {selectedFiles.map((file, idx) => (
+                        <div key={idx} className="text-xs px-2 py-1 rounded" style={{
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          color: '#f5f5f7'
+                        }}>
+                          {file.name} ({(file.size / 1024).toFixed(2)} KB)
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowUploadModal(false);
+                  setSelectedFiles([]);
+                  setUploadTarget('');
+                }}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all"
+                disabled={uploading}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: '#f5f5f7'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleUpload}
+                disabled={uploading || selectedFiles.length === 0}
+                className="flex-1 px-4 py-2.5 rounded-lg font-medium transition-all hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{
+                  background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+                  color: '#fff'
+                }}
+              >
+                {uploading ? (
+                  <div className="flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Uploading...
+                  </div>
+                ) : (
+                  'Upload'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Context Menu */}
       {contextMenu && (
         <div
@@ -1834,7 +2730,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             backdropFilter: 'blur(20px)',
             border: '1px solid rgba(255, 255, 255, 0.1)',
             zIndex: 100003,
-            minWidth: '200px'
+            minWidth: '220px'
           }}
         >
           {contextMenu.item.type === 'directory' ? (
@@ -1863,9 +2759,76 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 <FolderPlus className="w-4 h-4 text-green-400" />
                 New Folder
               </button>
+              <button
+                onClick={() => {
+                  setUploadTarget(contextMenu.item.path);
+                  setShowUploadModal(true);
+                  setContextMenu(null);
+                }}
+                className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+                style={{ color: '#f5f5f7' }}
+              >
+                <Upload className="w-4 h-4 text-indigo-400" />
+                Upload Files Here
+              </button>
               <div className="h-px bg-white/10 my-1" />
             </>
-          ) : null}
+          ) : (
+            <>
+              <button
+                onClick={() => {
+                  handleDownloadFile(contextMenu.item);
+                  setContextMenu(null);
+                }}
+                className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+                style={{ color: '#f5f5f7' }}
+              >
+                <Download className="w-4 h-4 text-blue-400" />
+                Download
+              </button>
+              <div className="h-px bg-white/10 my-1" />
+            </>
+          )}
+          <button
+            onClick={() => {
+              setItemToRename(contextMenu.item);
+              setNewName(contextMenu.item.name);
+              setShowRenameModal(true);
+              setContextMenu(null);
+            }}
+            className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+            style={{ color: '#f5f5f7' }}
+          >
+            <Edit2 className="w-4 h-4 text-yellow-400" />
+            Rename
+          </button>
+          <button
+            onClick={() => {
+              setItemToMove(contextMenu.item);
+              setDestinationPath('');
+              setShowMoveModal(true);
+              setContextMenu(null);
+            }}
+            className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+            style={{ color: '#f5f5f7' }}
+          >
+            <Move className="w-4 h-4 text-purple-400" />
+            Move
+          </button>
+          <button
+            onClick={() => {
+              setItemToCopy(contextMenu.item);
+              setDestinationPath('');
+              setShowCopyModal(true);
+              setContextMenu(null);
+            }}
+            className="w-full px-4 py-2 text-left text-sm hover:bg-white/10 flex items-center gap-3"
+            style={{ color: '#f5f5f7' }}
+          >
+            <Copy className="w-4 h-4 text-cyan-400" />
+            Copy
+          </button>
+          <div className="h-px bg-white/10 my-1" />
           <button
             onClick={() => {
               setItemToDelete(contextMenu.item);

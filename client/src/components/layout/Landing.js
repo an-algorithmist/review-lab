@@ -188,7 +188,7 @@ const Landing = ({ isAuthenticated }) => {
           {/* CTA Button */}
           <div className="flex justify-center items-center">
             <Link
-              to="/student/login"
+              to="/login"
               className="group px-10 py-4 rounded-full bg-gradient-to-b from-[#0A0A40] via-[#741AB0] to-[#FF66D9] text-white text-base md:text-lg font-medium transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_rgba(116,26,176,0.4)] inline-flex items-center gap-2 font-inter"
             >
               Get Started

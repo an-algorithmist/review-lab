@@ -697,6 +697,554 @@ router.delete('/:id/folders/:folderPath(*)', protect, async (req, res) => {
   }
 });
 
+// Rename file or folder
+router.patch('/:id/rename', protect, async (req, res) => {
+  try {
+    const { oldPath, newName, type } = req.body;
+    
+    if (!oldPath || !newName) {
+      return res.status(400).json({ message: 'oldPath and newName are required' });
+    }
+
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if this project has an active terminal session
+    const TerminalSession = require('../models/TerminalSession');
+    const session = await TerminalSession.findOne({
+      project: project._id,
+      status: 'active',
+      $or: [
+        { admin: req.user.id },
+        { student: req.user.id }
+      ]
+    }).sort({ createdAt: -1 });
+
+    if (session && session.backend === 'vm') {
+      // Rename in VM via SSH
+      const vmService = require('../services/vmService');
+      const conn = await vmService.getSSHConnection(session._id.toString());
+      const vmOldPath = path.posix.join('/workspace', oldPath);
+      const vmNewPath = path.posix.join('/workspace', path.posix.dirname(oldPath), newName);
+      
+      try {
+        console.log(`[IDE Routes] Renaming in VM: ${vmOldPath} → ${vmNewPath}`);
+        const mvCmd = `mv "${vmOldPath}" "${vmNewPath}"`;
+        await vmService.executeSSHCommand(conn, mvCmd);
+        
+        const newRelativePath = path.posix.join(path.posix.dirname(oldPath), newName);
+        return res.json({ 
+          success: true,
+          message: 'Renamed successfully in VM',
+          newPath: newRelativePath
+        });
+      } catch (vmError) {
+        console.error('Error renaming in VM:', vmError);
+        return res.status(500).json({ message: 'Failed to rename in VM', error: vmError.message });
+      }
+    } else {
+      // Rename on host
+      const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+      const oldFullPath = path.join(extractedPath, oldPath);
+      const newFullPath = path.join(extractedPath, path.dirname(oldPath), newName);
+
+      // Security check
+      if (!oldFullPath.startsWith(extractedPath) || !newFullPath.startsWith(extractedPath)) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+
+      // Check if new name already exists
+      try {
+        await fs.access(newFullPath);
+        return res.status(409).json({ message: 'A file or folder with this name already exists' });
+      } catch {
+        // Good, doesn't exist
+      }
+
+      // Rename
+      await fs.rename(oldFullPath, newFullPath);
+
+      // Update project's updatedAt
+      project.updatedAt = Date.now();
+      await project.save();
+
+      const newRelativePath = path.join(path.dirname(oldPath), newName);
+      res.json({ 
+        message: 'Renamed successfully',
+        newPath: newRelativePath
+      });
+    }
+  } catch (error) {
+    console.error('Error renaming:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Move file or folder
+router.patch('/:id/move', protect, async (req, res) => {
+  try {
+    const { sourcePath, destinationPath } = req.body;
+    
+    if (!sourcePath || !destinationPath) {
+      return res.status(400).json({ message: 'sourcePath and destinationPath are required' });
+    }
+
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if this project has an active terminal session
+    const TerminalSession = require('../models/TerminalSession');
+    const session = await TerminalSession.findOne({
+      project: project._id,
+      status: 'active',
+      $or: [
+        { admin: req.user.id },
+        { student: req.user.id }
+      ]
+    }).sort({ createdAt: -1 });
+
+    if (session && session.backend === 'vm') {
+      // Move in VM via SSH
+      const vmService = require('../services/vmService');
+      const conn = await vmService.getSSHConnection(session._id.toString());
+      const vmSourcePath = path.posix.join('/workspace', sourcePath);
+      const vmDestPath = path.posix.join('/workspace', destinationPath);
+      
+      try {
+        console.log(`[IDE Routes] Moving in VM: ${vmSourcePath} → ${vmDestPath}`);
+        
+        // Create destination directory if needed
+        const vmDestDir = path.posix.dirname(vmDestPath);
+        await vmService.executeSSHCommand(conn, `mkdir -p "${vmDestDir}"`);
+        
+        // Move file/folder
+        const mvCmd = `mv "${vmSourcePath}" "${vmDestPath}"`;
+        await vmService.executeSSHCommand(conn, mvCmd);
+        
+        return res.json({ 
+          success: true,
+          message: 'Moved successfully in VM',
+          newPath: destinationPath
+        });
+      } catch (vmError) {
+        console.error('Error moving in VM:', vmError);
+        return res.status(500).json({ message: 'Failed to move in VM', error: vmError.message });
+      }
+    } else {
+      // Move on host
+      const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+      const sourceFullPath = path.join(extractedPath, sourcePath);
+      const destFullPath = path.join(extractedPath, destinationPath);
+
+      // Security check
+      if (!sourceFullPath.startsWith(extractedPath) || !destFullPath.startsWith(extractedPath)) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+
+      // Create destination directory if needed
+      await fs.mkdir(path.dirname(destFullPath), { recursive: true });
+
+      // Move
+      await fs.rename(sourceFullPath, destFullPath);
+
+      // Update project's updatedAt
+      project.updatedAt = Date.now();
+      await project.save();
+
+      res.json({ 
+        message: 'Moved successfully',
+        newPath: destinationPath
+      });
+    }
+  } catch (error) {
+    console.error('Error moving:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Copy file or folder
+router.post('/:id/copy', protect, async (req, res) => {
+  try {
+    const { sourcePath, destinationPath } = req.body;
+    
+    if (!sourcePath || !destinationPath) {
+      return res.status(400).json({ message: 'sourcePath and destinationPath are required' });
+    }
+
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if this project has an active terminal session
+    const TerminalSession = require('../models/TerminalSession');
+    const session = await TerminalSession.findOne({
+      project: project._id,
+      status: 'active',
+      $or: [
+        { admin: req.user.id },
+        { student: req.user.id }
+      ]
+    }).sort({ createdAt: -1 });
+
+    if (session && session.backend === 'vm') {
+      // Copy in VM via SSH
+      const vmService = require('../services/vmService');
+      const conn = await vmService.getSSHConnection(session._id.toString());
+      const vmSourcePath = path.posix.join('/workspace', sourcePath);
+      const vmDestPath = path.posix.join('/workspace', destinationPath);
+      
+      try {
+        console.log(`[IDE Routes] Copying in VM: ${vmSourcePath} → ${vmDestPath}`);
+        
+        // Create destination directory if needed
+        const vmDestDir = path.posix.dirname(vmDestPath);
+        await vmService.executeSSHCommand(conn, `mkdir -p "${vmDestDir}"`);
+        
+        // Copy file/folder (use -r for recursive)
+        const cpCmd = `cp -r "${vmSourcePath}" "${vmDestPath}"`;
+        await vmService.executeSSHCommand(conn, cpCmd);
+        
+        return res.json({ 
+          success: true,
+          message: 'Copied successfully in VM',
+          newPath: destinationPath
+        });
+      } catch (vmError) {
+        console.error('Error copying in VM:', vmError);
+        return res.status(500).json({ message: 'Failed to copy in VM', error: vmError.message });
+      }
+    } else {
+      // Copy on host
+      const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+      const sourceFullPath = path.join(extractedPath, sourcePath);
+      const destFullPath = path.join(extractedPath, destinationPath);
+
+      // Security check
+      if (!sourceFullPath.startsWith(extractedPath) || !destFullPath.startsWith(extractedPath)) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+
+      // Create destination directory if needed
+      await fs.mkdir(path.dirname(destFullPath), { recursive: true });
+
+      // Copy
+      const stats = await fs.stat(sourceFullPath);
+      if (stats.isDirectory()) {
+        await fs.cp(sourceFullPath, destFullPath, { recursive: true });
+      } else {
+        await fs.copyFile(sourceFullPath, destFullPath);
+      }
+
+      // Update project's updatedAt
+      project.updatedAt = Date.now();
+      await project.save();
+
+      res.json({ 
+        message: 'Copied successfully',
+        newPath: destinationPath
+      });
+    }
+  } catch (error) {
+    console.error('Error copying:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Upload files
+const multer = require('multer');
+const upload = multer({ 
+  dest: 'uploads/temp',
+  limits: { fileSize: 100 * 1024 * 1024 } // 100MB limit
+});
+
+router.post('/:id/upload', protect, upload.array('files', 20), async (req, res) => {
+  try {
+    const { targetPath = '' } = req.body;
+    
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({ message: 'No files uploaded' });
+    }
+
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if this project has an active terminal session
+    const TerminalSession = require('../models/TerminalSession');
+    const session = await TerminalSession.findOne({
+      project: project._id,
+      status: 'active',
+      $or: [
+        { admin: req.user.id },
+        { student: req.user.id }
+      ]
+    }).sort({ createdAt: -1 });
+
+    const uploadedFiles = [];
+
+    if (session && session.backend === 'vm') {
+      // Upload to VM via SSH
+      const vmService = require('../services/vmService');
+      const conn = await vmService.getSSHConnection(session._id.toString());
+      const vmTargetDir = path.posix.join('/workspace', targetPath);
+      
+      // Ensure target directory exists
+      await vmService.executeSSHCommand(conn, `mkdir -p "${vmTargetDir}"`);
+      
+      for (const file of req.files) {
+        const vmFilePath = path.posix.join(vmTargetDir, file.originalname);
+        
+        try {
+          // Read file content
+          const fileContent = await fs.readFile(file.path);
+          
+          // Upload via SSH (using base64 to handle binary files)
+          const base64Content = fileContent.toString('base64');
+          const uploadCmd = `echo '${base64Content}' | base64 -d > "${vmFilePath}"`;
+          await vmService.executeSSHCommand(conn, uploadCmd);
+          
+          uploadedFiles.push({
+            name: file.originalname,
+            path: path.posix.join(targetPath, file.originalname)
+          });
+          
+          // Clean up temp file
+          await fs.unlink(file.path);
+        } catch (uploadError) {
+          console.error(`Error uploading file ${file.originalname} to VM:`, uploadError);
+          // Clean up temp file
+          await fs.unlink(file.path).catch(() => {});
+        }
+      }
+      
+      return res.json({
+        success: true,
+        message: `${uploadedFiles.length} file(s) uploaded successfully to VM`,
+        files: uploadedFiles
+      });
+    } else {
+      // Upload to host
+      const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+      const targetDir = path.join(extractedPath, targetPath);
+
+      // Security check
+      if (!targetDir.startsWith(extractedPath)) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+
+      // Ensure target directory exists
+      await fs.mkdir(targetDir, { recursive: true });
+
+      for (const file of req.files) {
+        const destPath = path.join(targetDir, file.originalname);
+        
+        try {
+          await fs.rename(file.path, destPath);
+          uploadedFiles.push({
+            name: file.originalname,
+            path: path.join(targetPath, file.originalname)
+          });
+        } catch (moveError) {
+          console.error(`Error moving file ${file.originalname}:`, moveError);
+          // Clean up temp file
+          await fs.unlink(file.path).catch(() => {});
+        }
+      }
+
+      // Update project's updatedAt
+      project.updatedAt = Date.now();
+      await project.save();
+
+      res.json({
+        message: `${uploadedFiles.length} file(s) uploaded successfully`,
+        files: uploadedFiles
+      });
+    }
+  } catch (error) {
+    console.error('Error uploading files:', error);
+    
+    // Clean up temp files
+    if (req.files) {
+      for (const file of req.files) {
+        await fs.unlink(file.path).catch(() => {});
+      }
+    }
+    
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Download single file
+router.get('/:id/download/:filePath(*)', protect, async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Check if this project has an active terminal session
+    const TerminalSession = require('../models/TerminalSession');
+    const session = await TerminalSession.findOne({
+      project: project._id,
+      status: 'active',
+      $or: [
+        { admin: req.user.id },
+        { student: req.user.id }
+      ]
+    }).sort({ createdAt: -1 });
+
+    if (session && session.backend === 'vm') {
+      // Download from VM via SSH
+      const vmService = require('../services/vmService');
+      const conn = await vmService.getSSHConnection(session._id.toString());
+      const vmFilePath = path.posix.join('/workspace', req.params.filePath);
+      
+      try {
+        // Read file content via SSH
+        const catCmd = `cat "${vmFilePath}"`;
+        const content = await vmService.executeSSHCommand(conn, catCmd);
+        
+        // Send file
+        res.setHeader('Content-Disposition', `attachment; filename="${path.basename(req.params.filePath)}"`);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.send(content);
+      } catch (vmError) {
+        console.error('Error downloading from VM:', vmError);
+        return res.status(500).json({ message: 'Failed to download from VM', error: vmError.message });
+      }
+    } else {
+      // Download from host
+      const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+      const filePath = path.join(extractedPath, req.params.filePath);
+
+      // Security check
+      if (!filePath.startsWith(extractedPath)) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+
+      // Check if file exists
+      try {
+        await fs.access(filePath);
+      } catch {
+        return res.status(404).json({ message: 'File not found' });
+      }
+
+      // Send file
+      res.download(filePath, path.basename(req.params.filePath));
+    }
+  } catch (error) {
+    console.error('Error downloading file:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Download entire project as ZIP
+router.get('/:id/download-zip', protect, async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    // Check if user has access
+    const isAdmin = req.user.role === 'admin';
+    const isOwner = project.student.toString() === req.user.id;
+
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    const archiver = require('archiver');
+    const extractedPath = path.join(__dirname, '../../uploads/extracted', project._id.toString());
+
+    // Check if project files exist
+    try {
+      await fs.access(extractedPath);
+    } catch {
+      return res.status(404).json({ message: 'Project files not found' });
+    }
+
+    // Set headers
+    const zipFilename = `${project.name.replace(/[^a-z0-9]/gi, '_')}_${Date.now()}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
+
+    // Create archive
+    const archive = archiver('zip', {
+      zlib: { level: 9 }
+    });
+
+    archive.on('error', (err) => {
+      console.error('Archive error:', err);
+      res.status(500).json({ message: 'Error creating archive' });
+    });
+
+    // Pipe archive to response
+    archive.pipe(res);
+
+    // Add project files to archive
+    archive.directory(extractedPath, false);
+
+    // Finalize archive
+    await archive.finalize();
+  } catch (error) {
+    console.error('Error downloading project:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
 // Helper function to recursively get file tree
 async function getFileTree(dirPath, basePath) {
   const items = [];
@@ -784,8 +1332,9 @@ async function getVMFileTree(sessionId, vmPath) {
   console.log(`[IDE Routes] Directory listing:\n${lsOutput}`);
   
   // Execute separate find commands for files and directories, excluding node_modules and hidden dirs
-  const dirCmd = `cd ${vmPath} && find . -type d \\( -name node_modules -o -name '.*' \\) -prune -o -type d -print | head -1000`;
-  const fileCmd = `cd ${vmPath} && find . -type d \\( -name node_modules -o -name '.*' \\) -prune -o -type f -print | head -1000`;
+  // Use '.?*' instead of '.*' to exclude '.' and '..' but include hidden files like '.git'
+  const dirCmd = `cd ${vmPath} && find . -type d \\( -name node_modules -o -name '.?*' \\) -prune -o -type d -print | head -1000`;
+  const fileCmd = `cd ${vmPath} && find . -type d \\( -name node_modules -o -name '.?*' \\) -prune -o -type f -print | head -1000`;
   
   const [dirOutput, fileOutput] = await Promise.all([
     vmService.executeSSHCommand(conn, dirCmd),
@@ -914,5 +1463,109 @@ async function getVMFileTree(sessionId, vmPath) {
   console.log(`[IDE Routes] File tree built with ${root.length} root items`);
   return root;
 }
+
+// Add diagnostic endpoint for checking VM server status
+router.get('/:id/diagnostic/ports', protect, async (req, res) => {
+  try {
+    const sessionId = req.params.id;
+    console.log(`[IDE Routes] Port diagnostic for session ${sessionId}`);
+    
+    const session = await TerminalSession.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({ 
+        success: false, 
+        message: 'Session not found' 
+      });
+    }
+
+    // For VM backend, check if common ports are listening
+    if (session.backend === 'vm') {
+      const vmService = require('../services/vmService');
+      const conn = await vmService.getSSHConnection(sessionId);
+      
+      // Check common dev server ports
+      const portsToCheck = [5173, 3000, 3001, 8000, 8080, 4200, 5000];
+      const portStatus = {};
+      
+      for (const port of portsToCheck) {
+        try {
+          const output = await vmService.executeSSHCommand(
+            conn, 
+            `ss -tulpn | grep :${port} || echo "NOT_LISTENING"`
+          );
+          
+          portStatus[port] = {
+            listening: !output.includes('NOT_LISTENING'),
+            details: output.trim(),
+            proxyPort: session.proxies && session.proxies[port.toString()] 
+              ? session.proxies[port.toString()] 
+              : null
+          };
+        } catch (error) {
+          portStatus[port] = {
+            listening: false,
+            error: error.message
+          };
+        }
+      }
+
+      // Get active processes
+      let processes = '';
+      try {
+        processes = await vmService.executeSSHCommand(
+          conn,
+          `ps aux | grep -E "(node|npm|vite|python|django|flask)" | grep -v grep | head -10`
+        );
+      } catch (error) {
+        processes = 'Unable to fetch processes';
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          backend: 'vm',
+          vmIp: session.vmIp,
+          vmDomain: session.vmDomain,
+          ports: portStatus,
+          processes: processes,
+          proxies: session.proxies || {},
+          tip: 'Start dev servers with --host 0.0.0.0 to make them accessible from outside the VM'
+        }
+      });
+    } else {
+      // For Docker backend
+      const docker = dockerService.getDockerClient();
+      const container = docker.getContainer(session.containerId);
+      const containerInfo = await container.inspect();
+      
+      const portBindings = containerInfo.NetworkSettings.Ports || {};
+      const portStatus = {};
+      
+      Object.keys(portBindings).forEach(containerPort => {
+        const bindings = portBindings[containerPort];
+        const port = containerPort.split('/')[0];
+        portStatus[port] = {
+          listening: bindings && bindings.length > 0,
+          hostPort: bindings && bindings[0] ? bindings[0].HostPort : null
+        };
+      });
+
+      return res.json({
+        success: true,
+        data: {
+          backend: 'docker',
+          containerId: session.containerId,
+          ports: portStatus
+        }
+      });
+    }
+  } catch (error) {
+    console.error('[IDE Routes] Port diagnostic error:', error);
+    res.status(500).json({ 
+      success: false, 
+      message: error.message 
+    });
+  }
+});
 
 module.exports = router;
