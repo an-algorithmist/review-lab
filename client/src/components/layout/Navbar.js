@@ -83,6 +83,11 @@ const Navbar = ({ auth: { isAuthenticated, loading, user }, logout }) => {
               to={getBrandLink()}
               className="flex items-center gap-3 group"
             >
+              <img 
+                src="/logo.svg" 
+                alt="Review Lab Logo" 
+                className="h-14 w-14 transition-transform duration-300 group-hover:scale-110"
+              />
               <span className="text-2xl font-semibold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">
                 {getBrandText()}
               </span>

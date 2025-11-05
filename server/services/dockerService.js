@@ -287,6 +287,15 @@ const terminateContainer = async (sessionId) => {
       return { message: "Session already terminated" };
     }
 
+    // Check if session has a valid containerId
+    if (!session.containerId) {
+      console.log(`Session ${sessionId} has no containerId, marking as terminated.`);
+      session.status = "terminated";
+      session.endTime = new Date();
+      await session.save();
+      return { message: "Session terminated (no container)" };
+    }
+
     // Get container
     const container = docker.getContainer(session.containerId);
 

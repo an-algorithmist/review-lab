@@ -211,6 +211,44 @@ const setupSocketServer = (io) => {
         `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - User ${socket.user._id} (${socket.user.role}) authorized for session ${sessionId}, instance ${instanceId}`
       );
 
+      // Verify container exists and is running before setting up instance
+      if (!session.containerId) {
+        console.error(
+          `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Session ${sessionId} has no containerId`
+        );
+        socket.emit("error", { message: "Session has no valid container. Please restart the terminal." });
+        socket.disconnect();
+        return;
+      }
+
+      // Check if container actually exists
+      try {
+        const docker = dockerService.getDockerClient();
+        const container = docker.getContainer(session.containerId);
+        const containerInfo = await container.inspect();
+        
+        if (!containerInfo.State.Running) {
+          console.log(
+            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Container ${session.containerId} not running. Attempting restart...`
+          );
+          await container.start();
+          console.log(`[Terminal Connection @ ${connectionTimestamp}] Container ${session.containerId} restarted successfully`);
+        }
+      } catch (containerError) {
+        if (containerError.statusCode === 404) {
+          console.error(
+            `[Terminal Connection @ ${connectionTimestamp}] Socket ${socket.id} - Container ${session.containerId} not found. Session is invalid.`
+          );
+          socket.emit("error", { 
+            message: "Container no longer exists. Please restart the terminal session.",
+            code: 'CONTAINER_NOT_FOUND'
+          });
+          socket.disconnect();
+          return;
+        }
+        throw containerError;
+      }
+
       // Setup terminal instance
       await setupTerminalInstance(socket, session, instanceId);
 
@@ -338,6 +376,11 @@ const setupTerminalInstance = async (socket, session, instanceId) => {
   });
 
   try {
+    // Final validation before creating exec instance
+    if (!session.containerId) {
+      throw new Error('Session has no valid containerId');
+    }
+    
     console.log(
       `[Terminal ${sessionId} / ${instanceId} @ ${timestamp}] Creating exec instance in container ${session.containerId}...`
     );

@@ -10,7 +10,7 @@ const { setupSocketServer } = require('./services/socketService');
 const { errorHandler } = require('./middlewares/errorMiddleware');
 
 // Load environment variables from parent directory
-dotenv.config({ path: path.join(__dirname, '../.env') });
+dotenv.config({ path: path.join(__dirname, './.env') });
 
 // Debug: Check if .env is loaded
 console.log('DEBUG: .env file path:', path.join(__dirname, '../.env'));
