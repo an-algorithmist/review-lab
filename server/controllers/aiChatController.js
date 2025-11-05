@@ -7,6 +7,16 @@ const openai = new OpenAI({
 // Store active streaming requests for pause/cancel functionality
 const activeStreams = new Map();
 
+// Supported models with their configurations
+const SUPPORTED_MODELS = {
+  'gpt-4o': { maxTokens: 4096, description: 'Most capable GPT-4o model' },
+  'gpt-4o-mini': { maxTokens: 16384, description: 'Fast and efficient GPT-4o mini' },
+  'gpt-4-turbo': { maxTokens: 4096, description: 'GPT-4 Turbo with vision' },
+  'gpt-4-turbo-preview': { maxTokens: 4096, description: 'GPT-4 Turbo preview' },
+  'gpt-3.5-turbo': { maxTokens: 4096, description: 'Fast GPT-3.5 Turbo' },
+  'gpt-3.5-turbo-16k': { maxTokens: 16384, description: 'GPT-3.5 with extended context' }
+};
+
 // Create a new chat completion with streaming
 const createChatCompletion = async (req, res) => {
   try {
@@ -15,6 +25,15 @@ const createChatCompletion = async (req, res) => {
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ message: 'Messages array is required' });
     }
+
+    // Validate model
+    const selectedModel = model in SUPPORTED_MODELS ? model : 'gpt-4o-mini';
+    const modelConfig = SUPPORTED_MODELS[selectedModel];
+    
+    // Ensure maxTokens doesn't exceed model's limit
+    const effectiveMaxTokens = Math.min(maxTokens, modelConfig.maxTokens);
+
+    console.log(`[AI Chat] Using model: ${selectedModel} with max tokens: ${effectiveMaxTokens}`);
 
     // Set headers for streaming
     res.setHeader('Content-Type', 'text/event-stream');
@@ -26,10 +45,10 @@ const createChatCompletion = async (req, res) => {
     
     try {
       const stream = await openai.chat.completions.create({
-        model,
+        model: selectedModel,
         messages,
         temperature,
-        max_tokens: maxTokens,
+        max_tokens: effectiveMaxTokens,
         stream: true,
       });
 

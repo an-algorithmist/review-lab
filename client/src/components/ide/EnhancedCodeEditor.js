@@ -29,7 +29,9 @@ import {
   FileType,
   Image,
   Database,
-  Settings
+  Settings,
+  Palette,
+  Check
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
@@ -188,6 +190,13 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
   // Close confirmation state
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
+  // Theme selection state
+  const [editorTheme, setEditorTheme] = useState(() => {
+    return localStorage.getItem('monacoEditorTheme') || 'vs-dark';
+  });
+  const [showThemeDropdown, setShowThemeDropdown] = useState(false);
+  const themeDropdownRef = useRef(null);
+
   // File/Folder operations states
   const [showCreateFileModal, setShowCreateFileModal] = useState(false);
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
@@ -223,6 +232,23 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
     loadProjectFiles(true); // Show toast on initial load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  // Close theme dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (themeDropdownRef.current && !themeDropdownRef.current.contains(event.target)) {
+        setShowThemeDropdown(false);
+      }
+    };
+
+    if (showThemeDropdown) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showThemeDropdown]);
 
   // Note: Terminal cleanup is handled in separate useEffect near terminal functions
 
@@ -1407,10 +1433,58 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
   return (
     <div className="fixed inset-0 h-screen flex flex-col" style={{ background: '#000', zIndex: 99999 }}>
-      {/* Top Header Bar - VS Code Style */}
+      <style>{`
+        /* Custom scrollbar with gradient for editor */
+        .editor-scroll::-webkit-scrollbar {
+          width: 10px;
+          height: 10px;
+        }
+        
+        .editor-scroll::-webkit-scrollbar-track {
+          background: rgba(0, 0, 0, 0.3);
+          border-radius: 10px;
+        }
+        
+        .editor-scroll::-webkit-scrollbar-thumb {
+          background: linear-gradient(135deg, #0A0A40, #741AB0, #FF66D9);
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .editor-scroll::-webkit-scrollbar-thumb:hover {
+          background: linear-gradient(135deg, #741AB0, #FF66D9, #F7E9F1);
+        }
+        
+        .editor-scroll::-webkit-scrollbar-corner {
+          background: rgba(0, 0, 0, 0.3);
+        }
+        
+        /* Firefox scrollbar */
+        .editor-scroll {
+          scrollbar-width: thin;
+          scrollbar-color: #741AB0 rgba(0, 0, 0, 0.3);
+        }
+        
+        /* Monaco Editor scrollbars */
+        .monaco-scrollable-element > .scrollbar {
+          background: rgba(0, 0, 0, 0.3) !important;
+        }
+        
+        .monaco-scrollable-element > .scrollbar > .slider {
+          background: linear-gradient(135deg, #0A0A40, #741AB0, #FF66D9) !important;
+          border-radius: 10px !important;
+        }
+        
+        .monaco-scrollable-element > .scrollbar > .slider:hover {
+          background: linear-gradient(135deg, #741AB0, #FF66D9, #F7E9F1) !important;
+        }
+      `}</style>
+      
+      {/* Top Header Bar - Landing Page Style */}
       <div className="h-10 flex items-center justify-between px-4" style={{
-        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+        background: 'linear-gradient(135deg, #0A0A40 0%, #741AB0 50%, #FF66D9 100%)',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+        boxShadow: '0 4px 12px rgba(116, 26, 176, 0.3)'
       }}>
         <div className="flex items-center gap-3">
           <FolderOpen className="w-4 h-4" style={{ color: '#f5f5f7' }} />
@@ -1423,17 +1497,82 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             </>
           )}
         </div>
-        <button
-          onClick={handleCloseIDE}
-          className="p-1 rounded transition-all hover:bg-red-500/20"
-          title="Close IDE"
-          style={{
-            background: 'rgba(255, 255, 255, 0.1)',
-            color: '#f5f5f7'
-          }}
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Theme Selector */}
+          <div className="relative" ref={themeDropdownRef}>
+            <button
+              onClick={() => setShowThemeDropdown(!showThemeDropdown)}
+              className="p-1.5 rounded-lg transition-all hover:bg-white/10 flex items-center gap-1.5"
+              title="Select Editor Theme"
+              style={{
+                background: 'rgba(255, 255, 255, 0.1)',
+                color: '#f5f5f7',
+                border: '1px solid rgba(255, 255, 255, 0.1)'
+              }}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span className="text-xs font-medium">
+                {editorTheme === 'vs-dark' ? 'Dark' : 
+                 editorTheme === 'vs' ? 'Light' :
+                 editorTheme === 'hc-black' ? 'HC Dark' :
+                 editorTheme === 'hc-light' ? 'HC Light' : 'Theme'}
+              </span>
+              <ChevronDown className="w-3 h-3" />
+            </button>
+            
+            {showThemeDropdown && (
+              <div 
+                className="absolute right-0 mt-2 rounded-xl shadow-xl py-2 min-w-[180px] z-50"
+                style={{
+                  background: 'rgba(0, 0, 0, 0.95)',
+                  backdropFilter: 'blur(20px)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5)'
+                }}
+              >
+                {[
+                  { value: 'vs-dark', label: 'Dark (Default)' },
+                  { value: 'vs', label: 'Light' },
+                  { value: 'hc-black', label: 'High Contrast Dark' },
+                  { value: 'hc-light', label: 'High Contrast Light' }
+                ].map((theme) => (
+                  <button
+                    key={theme.value}
+                    onClick={() => {
+                      setEditorTheme(theme.value);
+                      localStorage.setItem('monacoEditorTheme', theme.value);
+                      setShowThemeDropdown(false);
+                      toast.success(`Theme changed to ${theme.label}`);
+                    }}
+                    className="w-full px-4 py-2 text-left text-xs transition-all flex items-center justify-between hover:bg-white/10"
+                    style={{
+                      color: editorTheme === theme.value ? '#FF66D9' : '#f5f5f7',
+                      background: editorTheme === theme.value ? 'rgba(116, 26, 176, 0.2)' : 'transparent'
+                    }}
+                  >
+                    <span>{theme.label}</span>
+                    {editorTheme === theme.value && (
+                      <Check className="w-3.5 h-3.5" style={{ color: '#FF66D9' }} />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          
+          <button
+            onClick={handleCloseIDE}
+            className="p-1 rounded-lg transition-all hover:bg-red-500/20"
+            title="Close IDE"
+            style={{
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: '#f5f5f7',
+              border: '1px solid rgba(255, 255, 255, 0.1)'
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Main IDE Container */}
@@ -1444,9 +1583,11 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
             sidebarCollapsed ? 'w-12' : 'w-64'
           } flex flex-col`}
           style={{
-            background: 'rgba(255, 255, 255, 0.05)',
+            background: 'rgba(255, 255, 255, 0.03)',
             backdropFilter: 'blur(20px)',
-            borderRight: '1px solid rgba(255, 255, 255, 0.1)'
+            WebkitBackdropFilter: 'blur(20px)',
+            borderRight: '1px solid rgba(255, 255, 255, 0.1)',
+            boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
           }}
         >
           {/* Sidebar Header */}
@@ -1545,10 +1686,10 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
           {/* File Tree */}
           {!sidebarCollapsed && (
-            <div className="flex-1 overflow-y-auto p-2">
+            <div className="flex-1 overflow-y-auto p-2 editor-scroll">
               {loading ? (
                 <div className="flex justify-center py-8">
-                  <Loader2 className="w-5 h-5 animate-spin" style={{ color: '#667eea' }} />
+                  <Loader2 className="w-5 h-5 animate-spin" style={{ color: '#741AB0' }} />
                 </div>
               ) : searchQuery.trim() ? (
                 <div className="space-y-1">
@@ -1597,9 +1738,11 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Tab Bar */}
           <div className="h-9 flex items-center" style={{
-            background: 'rgba(255, 255, 255, 0.05)',
+            background: 'rgba(255, 255, 255, 0.03)',
             backdropFilter: 'blur(20px)',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+            WebkitBackdropFilter: 'blur(20px)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)'
           }}>
             <div className="flex items-center h-full">
               {/* Editor Tab */}
@@ -1607,10 +1750,12 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 onClick={() => setCurrentTab(0)}
                 className="h-full px-4 text-xs font-medium transition-all"
                 style={{
-                  background: currentTab === 0 ? 'rgba(102, 126, 234, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                  background: currentTab === 0 
+                    ? 'linear-gradient(135deg, rgba(10, 10, 64, 0.5) 0%, rgba(116, 26, 176, 0.3) 50%, rgba(255, 102, 217, 0.2) 100%)' 
+                    : 'rgba(255, 255, 255, 0.03)',
                   color: currentTab === 0 ? '#f5f5f7' : '#a1a1a6',
                   borderRight: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderTop: currentTab === 0 ? '2px solid #667eea' : 'none'
+                  borderTop: currentTab === 0 ? '2px solid #741AB0' : 'none'
                 }}
               >
                 <div className="flex items-center gap-2">
@@ -1624,10 +1769,12 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 onClick={() => handleTabChange(null, 1)}
                 className="h-full px-4 text-xs font-medium transition-all"
                 style={{
-                  background: currentTab === 1 ? 'rgba(102, 126, 234, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                  background: currentTab === 1 
+                    ? 'linear-gradient(135deg, rgba(10, 10, 64, 0.5) 0%, rgba(116, 26, 176, 0.3) 50%, rgba(255, 102, 217, 0.2) 100%)' 
+                    : 'rgba(255, 255, 255, 0.03)',
                   color: currentTab === 1 ? '#f5f5f7' : '#a1a1a6',
                   borderRight: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderTop: currentTab === 1 ? '2px solid #667eea' : 'none'
+                  borderTop: currentTab === 1 ? '2px solid #741AB0' : 'none'
                 }}
               >
                 <div className="flex items-center gap-2">
@@ -1641,10 +1788,12 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                 onClick={() => setCurrentTab(2)}
                 className="h-full px-4 text-xs font-medium transition-all"
                 style={{
-                  background: currentTab === 2 ? 'rgba(102, 126, 234, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                  background: currentTab === 2 
+                    ? 'linear-gradient(135deg, rgba(10, 10, 64, 0.5) 0%, rgba(116, 26, 176, 0.3) 50%, rgba(255, 102, 217, 0.2) 100%)' 
+                    : 'rgba(255, 255, 255, 0.03)',
                   color: currentTab === 2 ? '#f5f5f7' : '#a1a1a6',
                   borderRight: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderTop: currentTab === 2 ? '2px solid #667eea' : 'none'
+                  borderTop: currentTab === 2 ? '2px solid #741AB0' : 'none'
                 }}
               >
                 <div className="flex items-center gap-2">
@@ -1690,7 +1839,7 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
                   language={getLanguageFromFilename(selectedFile.name)}
                   value={fileContent}
                   onChange={handleEditorChange}
-                  theme="vs-dark"
+                  theme={editorTheme}
                   loading={
                     <div className="flex items-center justify-center h-full bg-[#1e1e1e]">
                       <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
@@ -2012,8 +2161,9 @@ const EnhancedCodeEditor = ({ projectId, onClose, userRole }) => {
 
           {/* Status Bar */}
           <div className="h-6 flex items-center justify-between px-3 text-xs" style={{
-            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-            color: '#f5f5f7'
+            background: 'linear-gradient(135deg, #0A0A40 0%, #741AB0 50%, #FF66D9 100%)',
+            color: '#f5f5f7',
+            boxShadow: '0 -4px 12px rgba(116, 26, 176, 0.2)'
           }}>
             <div className="flex items-center gap-4">
               <span>{selectedFile ? `${selectedFile.name}` : 'No file open'}</span>

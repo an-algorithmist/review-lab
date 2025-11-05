@@ -101,7 +101,7 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#0A0A40] via-[#741AB0] to-[#FF66D9] rounded-xl flex items-center justify-center">
                 <FolderOpen className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
               <TrendingUp className="w-5 h-5 text-green-400" />
@@ -122,12 +122,12 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#0A0A40] via-[#741AB0] to-[#FF66D9] rounded-xl flex items-center justify-center">
                 <CheckCircle className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
             </div>
             <p className="text-sm text-[#a1a1a6] mb-1">Submitted</p>
-            <p className="text-3xl font-semibold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">{stats?.submitted || 0}</p>
+            <p className="text-3xl font-semibold text-blue-400">{stats?.submitted || 0}</p>
           </div>
 
           {/* Reviewed */}
@@ -142,7 +142,7 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#0A0A40] via-[#741AB0] to-[#FF66D9] rounded-xl flex items-center justify-center">
                 <CheckCircle className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
             </div>
@@ -162,7 +162,7 @@ const AdminDashboard = ({
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-gradient-to-br from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] rounded-xl flex items-center justify-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-[#0A0A40] via-[#741AB0] to-[#FF66D9] rounded-xl flex items-center justify-center">
                 <Clock className="w-6 h-6 text-white" strokeWidth={1.5} />
               </div>
             </div>
@@ -285,12 +285,12 @@ const AdminDashboard = ({
                               pathname: `/admin/projects/${project._id}`,
                               state: { from: 'dashboard' }
                             }}
-                            className="p-2 rounded-lg bg-[rgba(102,126,234,0.2)] text-[#667eea] hover:bg-[rgba(102,126,234,0.3)] transition-colors"
+                            className="p-2 rounded-full bg-[rgba(102,126,234,0.2)] text-[#667eea] hover:bg-[rgba(102,126,234,0.3)] transition-colors"
                             title="View Details"
                           >
                             <Eye className="w-4 h-4" />
                           </RouterLink>
-                          <a
+                          {/* <a
                             href={`/api/files/download/zip/${project._id}`}
                             className="p-2 rounded-lg bg-[rgba(34,197,94,0.2)] text-green-400 hover:bg-[rgba(34,197,94,0.3)] transition-colors"
                             title="Download ZIP"
@@ -306,7 +306,7 @@ const AdminDashboard = ({
                             title="Launch Terminal"
                           >
                             <Terminal className="w-4 h-4" />
-                          </RouterLink>
+                          </RouterLink> */}
                         </div>
                       </td>
                     </tr>
@@ -346,7 +346,7 @@ const AdminDashboard = ({
             </button>
             
             <span className="px-4 py-2 text-[#f5f5f7] font-medium" style={{ letterSpacing: '-0.02em' }}>
-              Page <span className="font-bold bg-gradient-to-r from-[#741AB0] via-[#FF66D9] to-[#F7E9F1] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
+              Page <span className="font-bold bg-gradient-to-r from-[#0A0A40] via-[#741AB0] to-[#FF66D9] bg-clip-text text-transparent">{page}</span> of <span className="font-bold">{pagination.pages}</span>
             </span>
             
             <button
