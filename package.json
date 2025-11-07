@@ -1,7 +1,7 @@
 {
-  "name": "apex-project-management",
+  "name": "review-lab",
   "version": "1.0.0",
-  "description": "Student Project Management System with Interactive Terminal",
+  "description": "A platform which gives the ability of IDE , VM or containerized terminal , AI assitance and visualize project",
   "scripts": {
     "install:all": "npm install --prefix server && npm install --prefix client",
     "start": "npm start --prefix server",
@@ -11,21 +11,8 @@
     "build:client": "npm run build --prefix client",
     "setup": "node server/scripts/setup.js"
   },
-  "keywords": [
-    "project-management",
-    "student",
-    "terminal",
-    "docker",
-    "react",
-    "express",
-    "mongodb"
-  ],
-  "author": "The-code-is-secret",
+  "author": "Arya Sarkar",
   "license": "ISC",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/The-code-is-secret/APEX.git"
-  },
   "devDependencies": {
     "concurrently": "^9.1.2"
   }

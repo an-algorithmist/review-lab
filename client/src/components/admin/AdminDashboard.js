@@ -8,8 +8,6 @@ import {
   Clock, 
   Search, 
   Eye, 
-  Download, 
-  Terminal, 
   ChevronLeft, 
   ChevronRight,
   Loader2,
