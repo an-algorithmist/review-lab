@@ -25,10 +25,6 @@ const ProjectSchema = new mongoose.Schema({
     type: [String],
     required: [true, 'Please specify the technology stack']
   },
-  latexFilePath: {
-    type: String,
-    required: [true, 'LaTeX file is required']
-  },
   zipFilePath: {
     type: String,
     required: [true, 'Project zip file is required']

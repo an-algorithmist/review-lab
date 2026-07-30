@@ -119,7 +119,7 @@ export const updateProject = (id, formData, history) => async dispatch => {
     dispatch(setAlert('Project Updated', 'success'));
     history.push('/student/dashboard');
   } catch (err) {
-    const errors = err.response.data.errors;
+    const errors = err.response?.data?.errors;
 
     if (errors) {
       errors.forEach(error => dispatch(setAlert(error.msg, 'error')));
@@ -127,29 +127,29 @@ export const updateProject = (id, formData, history) => async dispatch => {
 
     dispatch({
       type: PROJECT_ERROR,
-      payload: { msg: err.response.statusText, status: err.response.status }
+      payload: { msg: err.response?.statusText || err.message, status: err.response?.status }
     });
   }
 };
 
 // Delete project
 export const deleteProject = id => async dispatch => {
-  if (window.confirm('Are you sure you want to delete this project? This cannot be undone!')) {
-    try {
-      await axios.delete(`/api/projects/${id}`);
+  try {
+    await axios.delete(`/api/projects/${id}`);
 
-      dispatch({
-        type: DELETE_PROJECT,
-        payload: id
-      });
+    dispatch({
+      type: DELETE_PROJECT,
+      payload: id
+    });
 
-      dispatch(setAlert('Project Removed', 'success'));
-    } catch (err) {
-      dispatch({
-        type: PROJECT_ERROR,
-        payload: { msg: err.response.statusText, status: err.response.status }
-      });
-    }
+    dispatch(setAlert('Project Removed', 'success'));
+    return true;
+  } catch (err) {
+    dispatch({
+      type: PROJECT_ERROR,
+      payload: { msg: err.response?.statusText || err.message, status: err.response?.status }
+    });
+    return false;
   }
 };
 

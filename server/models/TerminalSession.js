@@ -1,161 +1,93 @@
 const mongoose = require('mongoose');
+const sessionState = require('./terminalSessionState');
+
+const ACTIVE_STATES = ['starting', 'active', 'idle'];
+const NONTERMINAL_STATES = [...ACTIVE_STATES, 'stopping', 'cleanup_failed'];
+const TERMINAL_STATES = ['terminated', 'failed'];
 
 const TerminalInstanceSchema = new mongoose.Schema({
-  instanceId: {
-    type: String,
-    required: true,
-    unique: true
-  },
-  socketId: {
-    type: String,
-    default: null
-  },
+  instanceId: { type: String, required: true },
+  socketId: { type: String, default: null },
   status: {
     type: String,
     enum: ['active', 'disconnected', 'closed'],
-    default: 'active'
+    default: 'active',
   },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  },
-  lastActivity: {
-    type: Date,
-    default: Date.now
-  },
-  closedAt: {
-    type: Date,
-    default: null
-  }
-});
+  createdAt: { type: Date, default: Date.now },
+  lastActivityAt: { type: Date, default: Date.now },
+  closedAt: { type: Date, default: null },
+}, { _id: false });
+
+const ResourcePathsSchema = new mongoose.Schema({
+  disk: String,
+  domainXml: String,
+  cloudInitIso: String,
+  cloudInitDirectory: String,
+  privateKey: String,
+  publicKey: String,
+  virtiofsXml: String,
+}, { _id: false });
 
 const TerminalSessionSchema = new mongoose.Schema({
   project: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Project',
-    required: true
+    required: true,
+    index: true,
   },
-  admin: {
+  owner: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: false  // Not required since it could be a student
+    required: true,
+    index: true,
   },
-  student: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: false  // Not required since it could be an admin
-  },
-  userRole: {
+  ownerRole: {
     type: String,
     enum: ['admin', 'student'],
-    required: true
+    required: true,
   },
-  
-  // Backend type - 'docker' or 'vm'
   backend: {
     type: String,
-    enum: ['docker', 'vm'],
+    enum: ['vm'],
+    default: 'vm',
     required: true,
-    default: 'docker'
   },
-  
-  // Docker-specific fields (only used when backend='docker')
-  containerId: {
-    type: String,
-    required: false  // Not required for VM backend
-  },
-  
-  // VM-specific fields (only used when backend='vm')
-  vmDomain: {
-    type: String,
-    required: false,
-    index: true
-  },
-  vmIp: {
-    type: String,
-    required: false
-  },
-  sshPort: {
-    type: Number,
-    default: 22
-  },
-  sshKeyPath: {
-    type: String,
-    required: false
-  },
-  
-  // Folder shares (for virtiofs/SSHFS)
-  shares: [{
-    hostPath: { type: String, required: true },
-    mountPoint: { type: String, required: true },
-    attachedAt: { type: Date, default: Date.now }
-  }],
-  
-  // Port mappings (vmPort → hostPort or containerPort → hostPort)
-  proxies: {
-    type: Map,
-    of: Number,
-    default: () => new Map()
-  },
-  
   status: {
     type: String,
-    enum: ['active', 'terminated'],
-    default: 'active'
+    enum: [...NONTERMINAL_STATES, ...TERMINAL_STATES],
+    default: 'starting',
+    required: true,
+    index: true,
   },
-  instances: [TerminalInstanceSchema],
-  startTime: {
-    type: Date,
-    default: Date.now
+  activeKey: { type: String },
+  lastActivityAt: { type: Date, default: Date.now, required: true },
+  idleSince: { type: Date, default: null },
+  expiresAt: { type: Date, default: null, index: true },
+  failureReason: { type: String, default: null },
+  lifecycleToken: { type: String, default: null },
+  cancellationRequested: { type: Boolean, default: false },
+  resourcePaths: { type: ResourcePathsSchema, default: () => ({}) },
+  workspacePath: { type: String, default: null },
+  vmDomain: { type: String, default: null, index: true },
+  vmIp: { type: String, default: null },
+  sshPort: { type: Number, default: 22 },
+  instances: {
+    type: [TerminalInstanceSchema],
+    default: [],
+    validate: {
+      validator: (instances) => instances.length <= 5,
+      message: 'A VM session supports at most five terminal instances',
+    },
   },
-  endTime: {
-    type: Date,
-    default: null
-  },
-  logs: {
-    type: [String],
-    default: []
-  }
-}, {
-  timestamps: true
-});
+}, { timestamps: true });
 
-// Method to add a new terminal instance
-TerminalSessionSchema.methods.addInstance = function(instanceId, socketId) {
-  this.instances.push({
-    instanceId,
-    socketId,
-    status: 'active',
-    createdAt: new Date(),
-    lastActivity: new Date()
-  });
-  return this.save();
-};
+TerminalSessionSchema.index({ activeKey: 1 }, { unique: true, sparse: true });
+TerminalSessionSchema.index({ owner: 1, project: 1, status: 1 });
 
-// Method to update instance activity
-TerminalSessionSchema.methods.updateInstanceActivity = function(instanceId) {
-  const instance = this.instances.find(i => i.instanceId === instanceId);
-  if (instance) {
-    instance.lastActivity = new Date();
-    return this.save();
-  }
-  return Promise.resolve(this);
-};
+Object.assign(TerminalSessionSchema.methods, sessionState);
 
-// Method to close a terminal instance
-TerminalSessionSchema.methods.closeInstance = function(instanceId) {
-  const instance = this.instances.find(i => i.instanceId === instanceId);
-  if (instance) {
-    instance.status = 'closed';
-    instance.closedAt = new Date();
-    return this.save();
-  }
-  return Promise.resolve(this);
-};
-
-// Method to get active instances count
-TerminalSessionSchema.methods.getActiveInstancesCount = function() {
-  return this.instances.filter(i => i.status === 'active').length;
-};
+TerminalSessionSchema.statics.ACTIVE_STATES = ACTIVE_STATES;
+TerminalSessionSchema.statics.NONTERMINAL_STATES = NONTERMINAL_STATES;
+TerminalSessionSchema.statics.TERMINAL_STATES = TERMINAL_STATES;
 
 module.exports = mongoose.model('TerminalSession', TerminalSessionSchema);

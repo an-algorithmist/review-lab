@@ -3,7 +3,6 @@ const User = require('../models/User');
 
 // Protect routes
 const protect = async (req, res, next) => {
-  console.log(`DEBUG: Protect middleware triggered for: ${req.method} ${req.originalUrl}`); // Keep this for debugging
   let token;
 
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
@@ -19,15 +18,12 @@ const protect = async (req, res, next) => {
 
       if (!req.user) {
         // Handle case where user associated with token is deleted
-        console.log('DEBUG: User not found for token in protect middleware.');
         res.status(401);
         return next(new Error('Not authorized, user not found')); // Use next()
       }
 
       next();
     } catch (error) {
-      console.error('DEBUG: Token verification failed:', error.message);
-      
       // Provide more specific error messages
       let errorMessage = 'Not authorized, token failed';
       if (error.name === 'JsonWebTokenError') {
@@ -42,7 +38,6 @@ const protect = async (req, res, next) => {
   }
 
   if (!token) {
-    console.log('DEBUG: No token found in protect middleware.');
     res.status(401);
     // Use next(error) for better error handling
     return next(new Error('Not authorized, no token')); // Use next()

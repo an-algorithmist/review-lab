@@ -31,6 +31,13 @@ BASE_DIR="/var/lib/apex/vms/base"
 IMAGE_URL="https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img"
 IMAGE_NAME="ubuntu-22.04-base.qcow2"
 TEMP_IMAGE="ubuntu-22.04-temp.qcow2"
+NODE_VERSION="20.19.5"
+NODE_DIRECTORY="node-v${NODE_VERSION}-linux-x64"
+NODE_ARCHIVE="${NODE_DIRECTORY}.tar.xz"
+NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_ARCHIVE}"
+NODE_SHA256="315046739a513a70e03a4a55a8afda8cf979f30852e576075c340084e3f8ac0f"
+WORKSPACE_UID="${VM_WORKSPACE_UID:-${SUDO_UID:-1000}}"
+WORKSPACE_GID="${VM_WORKSPACE_GID:-${SUDO_GID:-1000}}"
 
 # Print colored messages
 print_info() {
@@ -74,6 +81,10 @@ check_prerequisites() {
     
     if ! command -v qemu-img &> /dev/null; then
         missing_packages+=("qemu-kvm")
+    fi
+
+    if [ ! -x /usr/libexec/virtiofsd ] && [ ! -x /usr/lib/qemu/virtiofsd ]; then
+        missing_packages+=("virtiofsd")
     fi
     
     if ! command -v wget &> /dev/null && ! command -v curl &> /dev/null; then
@@ -120,18 +131,38 @@ download_image() {
     print_success "Image downloaded successfully"
 }
 
+download_node_runtime() {
+    print_info "Downloading Node.js ${NODE_VERSION} runtime..."
+    cd "$BASE_DIR"
+
+    rm -rf "$NODE_ARCHIVE" "$NODE_DIRECTORY"
+    if command -v wget &> /dev/null; then
+        wget -O "$NODE_ARCHIVE" "$NODE_URL"
+    else
+        curl -L -o "$NODE_ARCHIVE" "$NODE_URL"
+    fi
+
+    echo "${NODE_SHA256}  ${NODE_ARCHIVE}" | sha256sum -c -
+    tar -xJf "$NODE_ARCHIVE"
+    print_success "Node.js runtime downloaded and verified"
+}
+
 # Customize the image with virt-customize
 customize_image() {
-    print_info "Customizing base image (this will use cloud-init on first boot)..."
+    print_info "Baking VM services and development tools into the base image..."
     
     cd "$BASE_DIR"
     
-    # Create a simple customization that doesn't require network
-    # We'll use cloud-init for package installation on first VM boot
-    virt-customize -a "$TEMP_IMAGE" \
-        --run-command 'useradd -m -s /bin/bash -G sudo devuser || true' \
-        --run-command 'echo "devuser ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/devuser' \
-        --run-command 'chmod 0440 /etc/sudoers.d/devuser' \
+    virt-customize --network -a "$TEMP_IMAGE" \
+        --copy-in "$BASE_DIR/$NODE_DIRECTORY:/opt" \
+        --install 'openssh-server,qemu-guest-agent,fuse3,curl,wget,git,vim,nano,build-essential,ca-certificates,gnupg,python3,python3-pip,python3-venv,htop,tmux,net-tools,unzip,zip,jq' \
+        --run-command "cp -a /opt/${NODE_DIRECTORY}/. /usr/local/ && rm -rf /opt/${NODE_DIRECTORY}" \
+        --run-command "owner=\$(getent passwd ${WORKSPACE_UID} | cut -d: -f1); if [ -n \"\$owner\" ] && [ \"\$owner\" != devuser ]; then usermod -u 60000 \"\$owner\"; fi" \
+        --run-command "group=\$(getent group ${WORKSPACE_GID} | cut -d: -f1); if [ -n \"\$group\" ] && [ \"\$group\" != devuser ]; then groupmod -g 60000 \"\$group\"; fi" \
+        --run-command "useradd -m -u ${WORKSPACE_UID} -s /bin/bash devuser || usermod -u ${WORKSPACE_UID} devuser" \
+        --run-command "groupmod -g ${WORKSPACE_GID} devuser" \
+        --run-command 'rm -f /etc/sudoers.d/devuser' \
+        --run-command 'gpasswd -d devuser sudo >/dev/null 2>&1 || true' \
         --run-command 'mkdir -p /workspace && chown devuser:devuser /workspace' \
         --run-command 'echo "cd /workspace" >> /home/devuser/.bashrc' \
         --run-command 'echo "export PS1=\"\[\e[32m\]apex-terminal\[\e[m\]:\[\e[34m\]\w\[\e[m\]$ \"" >> /home/devuser/.bashrc' \
@@ -139,7 +170,7 @@ customize_image() {
         --run-command 'systemctl enable qemu-guest-agent || true'
     
     print_success "Image customization completed"
-    print_warning "Note: Development tools will be installed on first VM boot via cloud-init"
+    print_success "Runtime services and development tools are baked into the reusable image"
 }
 
 # Convert and finalize image
@@ -160,6 +191,7 @@ finalize_image() {
     # Set proper permissions
     chmod 644 "$IMAGE_NAME"
     chown libvirt-qemu:kvm "$IMAGE_NAME" 2>/dev/null || chown qemu:kvm "$IMAGE_NAME" 2>/dev/null || true
+    rm -rf "$NODE_ARCHIVE" "$NODE_DIRECTORY"
     
     # Get image info
     IMAGE_SIZE=$(qemu-img info "$IMAGE_NAME" | grep "virtual size" | awk '{print $3, $4}')
@@ -193,7 +225,6 @@ print_summary() {
     echo ""
     echo "Next Steps:"
     echo "  1. Configure environment variables in server/.env:"
-    echo "     TERMINAL_BACKEND=vm"
     echo "     VM_BASE_IMAGE=$BASE_DIR/$IMAGE_NAME"
     echo ""
     echo "  2. Ensure libvirt default network is active:"
@@ -216,6 +247,7 @@ main() {
     check_prerequisites
     create_directories
     download_image
+    download_node_runtime
     customize_image
     finalize_image
     verify_image

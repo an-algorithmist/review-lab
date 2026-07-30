@@ -1,5 +1,5 @@
 import axios from 'axios';
-import toast from 'react-hot-toast'; // Import toast
+import { toast } from 'sonner';
 import { setAlert } from './alertActions'; // Keep setAlert for other potential errors if needed
 import {
   USER_LOADED,
@@ -12,14 +12,52 @@ import {
 } from '../types';
 import setAuthToken from '../../utils/setAuthToken';
 
+const isTokenExpired = (token) => {
+  try {
+    const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')));
+    return !payload.exp || payload.exp * 1000 <= Date.now() + 5000;
+  } catch {
+    return true;
+  }
+};
+
+const refreshAccessToken = async () => {
+  const refreshToken = localStorage.getItem('refreshToken');
+  if (!refreshToken || isTokenExpired(refreshToken)) return null;
+  const response = await axios.post('/api/auth/refresh', { refreshToken });
+  localStorage.setItem('token', response.data.token);
+  setAuthToken(response.data.token);
+  return response.data.token;
+};
+
 // Load User
 export const loadUser = () => async dispatch => {
-  if (localStorage.token) {
-    setAuthToken(localStorage.token);
+  let token = localStorage.getItem('token');
+  if (!token) {
+    dispatch({ type: AUTH_ERROR });
+    return;
   }
 
   try {
-    const res = await axios.get('/api/auth/me');
+    let refreshed = false;
+    if (isTokenExpired(token)) {
+      token = await refreshAccessToken();
+      refreshed = true;
+    } else {
+      setAuthToken(token);
+    }
+    if (!token) throw new Error('Authentication expired');
+
+    let res;
+    try {
+      res = await axios.get('/api/auth/me');
+    } catch (error) {
+      if (refreshed || error.response?.status !== 401) throw error;
+      token = await refreshAccessToken();
+      if (!token) throw error;
+      res = await axios.get('/api/auth/me');
+    }
 
     dispatch({
       type: USER_LOADED,

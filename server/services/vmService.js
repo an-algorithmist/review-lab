@@ -1,1050 +1,897 @@
-/**
- * VM Service
- * Manages VM lifecycle for terminal sessions
- * Provides VM start, stop, folder attachment, and SSH connection management
- */
-
-const { exec } = require('child_process');
-const util = require('util');
-const execPromise = util.promisify(exec);
-const fs = require('fs').promises;
-const fsSync = require('fs');
-const path = require('path');
-const ssh2 = require('ssh2');
-const { v4: uuidv4 } = require('uuid');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs').promises;
+const fsSync = require('node:fs');
+const path = require('node:path');
+const { promisify } = require('node:util');
+const { Client } = require('ssh2');
+const { randomUUID } = require('node:crypto');
+const env = require('../config/env');
 const vmConfig = require('../config/vm-config');
-const portProxy = require('./portProxy');
 const TerminalSession = require('../models/TerminalSession');
+const Project = require('../models/Project');
+const { activeKeyFor, assertProjectAccess, ownerId } = require('./vmSessionPolicy');
+const {
+  ensureProjectWorkspace,
+  getProjectWorkspacePath,
+  validateArchiveEntry,
+} = require('./projectWorkspaceService');
 
-// Log VM service initialization
-if (vmConfig.backend === 'vm') {
-  console.log('[VM Service] Initializing...');
-  console.log(`[VM Service] Base Image: ${vmConfig.paths.baseImage}`);
-  console.log(`[VM Service] VM Resources: ${vmConfig.vm.memory}MB RAM, ${vmConfig.vm.cpus} CPUs`);
-  console.log(`[VM Service] SSH User: ${vmConfig.ssh.username}`);
-  console.log('[VM Service] Ready to create terminal VMs');
+const execFileAsync = promisify(execFile);
+const sshConnections = new Map();
+const sshConnectionPromises = new Map();
+const NONTERMINAL_STATES = ['starting', 'active', 'idle', 'stopping', 'cleanup_failed'];
+const TERMINAL_STATES = ['terminated', 'failed'];
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+let capacityQueue = Promise.resolve();
+
+function serviceError(message, statusCode = 500, code) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  if (code) error.code = code;
+  return error;
 }
 
-// SSH connection pool: sessionId → SSH Client
-const sshConnections = new Map();
-
-// Track active VMs for cleanup
-const activeVMs = new Map();
-
-/**
- * Generate unique VM domain name
- * @param {string} sessionId - Session ID
- * @returns {string} VM domain name
- */
 function getVMDomainName(sessionId) {
   return `apex-vm-${sessionId}`;
 }
 
-/**
- * Generate SSH keypair for session
- * @param {string} sessionId - Session ID
- * @returns {Promise<Object>} { privateKeyPath, publicKeyPath, publicKey }
- */
-async function generateSSHKeyPair(sessionId) {
-  console.log(`[VM] Generating SSH keypair for ${sessionId}`);
-  
-  const keyPath = path.join(vmConfig.paths.keys, sessionId);
-  
+function getResourcePaths(sessionId) {
+  const id = String(sessionId);
+  return {
+    disk: path.join(env.vm.disksPath, `${id}.qcow2`),
+    domainXml: path.join(env.vm.disksPath, `${id}.xml`),
+    cloudInitIso: path.join(env.vm.isosPath, `${id}.iso`),
+    cloudInitDirectory: path.join(env.vm.isosPath, id),
+    privateKey: path.join(env.vm.keysPath, id),
+    publicKey: path.join(env.vm.keysPath, `${id}.pub`),
+    virtiofsXml: path.join(env.vm.disksPath, `${id}-fs.xml`),
+  };
+}
+
+function getWorkspacePath(projectId) {
+  return getProjectWorkspacePath(projectId);
+}
+
+async function runFile(command, args, options = {}) {
+  return execFileAsync(command, args, {
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: env.vm.commandTimeoutSeconds * 1000,
+    ...options,
+  });
+}
+
+async function runVirsh(args) {
+  return runFile('virsh', ['-c', env.vm.libvirtUri, ...args]);
+}
+
+async function getDomainState(vmDomain) {
+  if (!vmDomain) return false;
   try {
-    // Ensure keys directory exists
-    await fs.mkdir(vmConfig.paths.keys, { recursive: true });
-    
-    // Generate keypair
-    await execPromise(
-      `ssh-keygen -t ${vmConfig.ssh.keyType} -b ${vmConfig.ssh.keyBits} -f "${keyPath}" -N "" -C "apex-vm-${sessionId}"`
-    );
-    
-    // Set proper permissions
-    await fs.chmod(keyPath, 0o600);
-    await fs.chmod(`${keyPath}.pub`, 0o644);
-    
-    // Read public key
-    const publicKey = await fs.readFile(`${keyPath}.pub`, 'utf8');
-    
-    console.log(`[VM] SSH keypair generated for ${sessionId}`);
-    
-    return {
-      privateKeyPath: keyPath,
-      publicKeyPath: `${keyPath}.pub`,
-      publicKey: publicKey.trim()
-    };
+    const { stdout } = await runVirsh(['domstate', vmDomain]);
+    return stdout.trim().toLowerCase();
   } catch (error) {
-    console.error(`[VM] Failed to generate SSH keypair:`, error);
-    throw new Error(`SSH keypair generation failed: ${error.message}`);
+    const detail = `${error.message || ''} ${error.stderr || ''}`.toLowerCase();
+    if (detail.includes('failed to get domain') || detail.includes('domain not found')) return 'not found';
+    throw serviceError(`Unable to query libvirt: ${error.message}`, 503, 'LIBVIRT_UNAVAILABLE');
   }
 }
 
-/**
- * Create cloud-init ISO for VM
- * @param {string} sessionId - Session ID
- * @param {string} publicKey - SSH public key
- * @returns {Promise<string>} Path to ISO file
- */
-async function createCloudInitISO(sessionId, publicKey) {
-  console.log(`[VM] Creating cloud-init ISO for ${sessionId}`);
-  
-  const isoDir = path.join(vmConfig.paths.isos, sessionId);
-  const isoPath = path.join(vmConfig.paths.isos, `${sessionId}.iso`);
-  
-  try {
-    // Create temp directory
-    await fs.mkdir(isoDir, { recursive: true });
-    
-    // Create meta-data
-    const metaData = `instance-id: ${sessionId}\nlocal-hostname: apex-vm-${sessionId}\n`;
-    await fs.writeFile(path.join(isoDir, 'meta-data'), metaData);
-    
-    // Create user-data (cloud-init config)
-    const userData = `#cloud-config
+async function isDomainRunning(vmDomain) {
+  return (await getDomainState(vmDomain)) === 'running';
+}
+
+async function generateSSHKeyPair(sessionId, resourcePaths) {
+  await fs.mkdir(env.vm.keysPath, { recursive: true });
+  await runFile('ssh-keygen', [
+    '-q', '-t', vmConfig.ssh.keyType, '-b', String(vmConfig.ssh.keyBits),
+    '-f', resourcePaths.privateKey, '-N', '', '-C', `apex-vm-${sessionId}`,
+  ]);
+  await fs.chmod(resourcePaths.privateKey, 0o600);
+  await fs.chmod(resourcePaths.publicKey, 0o644);
+  return (await fs.readFile(resourcePaths.publicKey, 'utf8')).trim();
+}
+
+async function createCloudInitISO(sessionId, publicKey, resourcePaths) {
+  await fs.mkdir(resourcePaths.cloudInitDirectory, { recursive: true });
+  const metaData = `instance-id: ${sessionId}\nlocal-hostname: ${getVMDomainName(sessionId)}\n`;
+  const userData = `#cloud-config
 users:
   - name: ${vmConfig.ssh.username}
     ssh_authorized_keys:
       - ${publicKey}
-    sudo: ['ALL=(ALL) NOPASSWD:ALL']
     shell: /bin/bash
     lock_passwd: true
-    groups: sudo
-
-# CRITICAL: Resize disk partition and filesystem to use full 40GB
-growpart:
-  mode: auto
-  devices: ['/']
-  ignore_growroot_disabled: false
-
-resize_rootfs: true
-
-bootcmd:
-  - [ cloud-init-per, instance, growpart, growpart, /dev/sda, 1 ]
-  - [ cloud-init-per, instance, resizefs, resize2fs, /dev/sda1 ]
-
-# Essential packages installed immediately
-packages:
-  - openssh-server
-  - qemu-guest-agent
-  - fuse3
-  - curl
-  - wget
-  - git
-  - vim
-  - nano
-  - build-essential
-  - software-properties-common
-  - ca-certificates
-  - gnupg
-  - lsb-release
-  - python3
-  - python3-pip
-  - python3-venv
-  - python3-dev
-  - htop
-  - tmux
-  - screen
-  - net-tools
-  - iputils-ping
-  - unzip
-  - zip
-  - tree
-  - jq
-
-# Commands run after package installation
 runcmd:
-  - systemctl enable ssh
-  - systemctl start ssh
-  - systemctl enable qemu-guest-agent
-  - systemctl start qemu-guest-agent
-  - mkdir -p /workspace
-  - chown ${vmConfig.ssh.username}:${vmConfig.ssh.username} /workspace
-  - echo 'cd /workspace' >> /home/${vmConfig.ssh.username}/.bashrc
-  - echo 'export PS1="\\[\\e[32m\\]apex-terminal\\[\\e[m\\]:\\[\\e[34m\\]\\w\\[\\e[m\\]$ "' >> /home/${vmConfig.ssh.username}/.bashrc
-  - chown ${vmConfig.ssh.username}:${vmConfig.ssh.username} /home/${vmConfig.ssh.username}/.bashrc
-  # Install Node.js 20.x
-  - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-  - apt-get install -y nodejs
-  - npm install -g npm@latest yarn pm2
-  # Install MySQL
-  - apt-get install -y mysql-server
-  - systemctl enable mysql
-  - systemctl start mysql
-  # Install PostgreSQL
-  - apt-get install -y postgresql postgresql-contrib
-  - systemctl enable postgresql
-  - systemctl start postgresql
-  # Install MongoDB 7.0
-  - curl -fsSL https://www.mongodb.org/static/pgp/server-7.0.asc | gpg --dearmor -o /usr/share/keyrings/mongodb-server-7.0.gpg
-  - echo "deb [ signed-by=/usr/share/keyrings/mongodb-server-7.0.gpg ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse" > /etc/apt/sources.list.d/mongodb-org-7.0.list
-  - apt-get update
-  - apt-get install -y mongodb-org
-  - systemctl enable mongod
-  - systemctl start mongod
-  # Upgrade pip and install common Python packages
-  - pip3 install --upgrade pip setuptools wheel
-  - pip3 install virtualenv pytest flask django fastapi uvicorn
-  # Set proper permissions
-  - chown -R ${vmConfig.ssh.username}:${vmConfig.ssh.username} /home/${vmConfig.ssh.username}
-
-final_message: "APEX VM is ready with full development environment after $UPTIME seconds"
+  - |
+    set -eu
+    target_uid='${env.vm.workspaceUid}'
+    target_gid='${env.vm.workspaceGid}'
+    owner=$(getent passwd "$target_uid" | cut -d: -f1 || true)
+    if [ -n "$owner" ] && [ "$owner" != '${vmConfig.ssh.username}' ]; then
+      usermod -u 60000 "$owner"
+    fi
+    group=$(getent group "$target_gid" | cut -d: -f1 || true)
+    if [ -n "$group" ] && [ "$group" != '${vmConfig.ssh.username}' ]; then
+      groupmod -g 60000 "$group"
+    fi
+    if [ "$(id -u ${vmConfig.ssh.username})" != "$target_uid" ]; then
+      usermod -u "$target_uid" '${vmConfig.ssh.username}'
+    fi
+    if [ "$(id -g ${vmConfig.ssh.username})" != "$target_gid" ]; then
+      groupmod -g "$target_gid" '${vmConfig.ssh.username}'
+    fi
+    rm -f '/etc/sudoers.d/${vmConfig.ssh.username}'
+    gpasswd -d '${vmConfig.ssh.username}' sudo >/dev/null 2>&1 || true
+    usermod -G '' '${vmConfig.ssh.username}'
+    mkdir -p /workspace
+    mountpoint -q /workspace || mount -t virtiofs 'workspace-${sessionId}' /workspace
+    systemctl enable --now ssh
+    systemctl enable --now qemu-guest-agent >/dev/null 2>&1 || true
+final_message: "APEX VM is ready"
 `;
-    
-    await fs.writeFile(path.join(isoDir, 'user-data'), userData);
-    
-    // Generate ISO
-    await execPromise(
-      `genisoimage -output "${isoPath}" -volid cidata -joliet -rock "${isoDir}/user-data" "${isoDir}/meta-data"`
-    );
-    
-    // Cleanup temp directory
-    await fs.rm(isoDir, { recursive: true, force: true });
-    
-    console.log(`[VM] Cloud-init ISO created: ${isoPath}`);
-    return isoPath;
-    
-  } catch (error) {
-    console.error(`[VM] Failed to create cloud-init ISO:`, error);
-    // Cleanup on error
-    await fs.rm(isoDir, { recursive: true, force: true }).catch(() => {});
-    throw new Error(`Cloud-init ISO creation failed: ${error.message}`);
-  }
+  const userDataPath = path.join(resourcePaths.cloudInitDirectory, 'user-data');
+  const metaDataPath = path.join(resourcePaths.cloudInitDirectory, 'meta-data');
+  await Promise.all([
+    fs.writeFile(userDataPath, userData, { mode: 0o600 }),
+    fs.writeFile(metaDataPath, metaData, { mode: 0o600 }),
+  ]);
+  await runFile('genisoimage', [
+    '-quiet', '-output', resourcePaths.cloudInitIso, '-volid', 'cidata',
+    '-joliet', '-rock', userDataPath, metaDataPath,
+  ]);
+  await fs.rm(resourcePaths.cloudInitDirectory, { recursive: true, force: true });
 }
 
-/**
- * Create COW disk from base image
- * @param {string} sessionId - Session ID
- * @returns {Promise<string>} Path to COW disk
- */
-async function createCOWDisk(sessionId) {
-  console.log(`[VM] Creating COW disk for ${sessionId}`);
-  
-  const diskPath = path.join(vmConfig.paths.disks, `${sessionId}.qcow2`);
-  
-  try {
-    // Ensure disks directory exists
-    await fs.mkdir(vmConfig.paths.disks, { recursive: true });
-    
-    // Check if base image exists
-    await fs.access(vmConfig.paths.baseImage);
-    
-    // Create COW disk
-    await execPromise(
-      `qemu-img create -f qcow2 -F qcow2 -b "${vmConfig.paths.baseImage}" "${diskPath}"`
-    );
-    
-    console.log(`[VM] COW disk created: ${diskPath}`);
-    return diskPath;
-    
-  } catch (error) {
-    console.error(`[VM] Failed to create COW disk:`, error);
-    throw new Error(`COW disk creation failed: ${error.message}`);
-  }
+async function createCOWDisk(resourcePaths) {
+  await fs.mkdir(env.vm.disksPath, { recursive: true });
+  await fs.access(env.vm.baseImage);
+  await runFile('qemu-img', [
+    'create', '-f', 'qcow2', '-F', 'qcow2', '-b', env.vm.baseImage, resourcePaths.disk,
+  ]);
+  await runFile('qemu-img', ['resize', resourcePaths.disk, `${env.vm.diskSizeGb}G`]);
 }
 
-/**
- * Generate libvirt domain XML
- * @param {string} sessionId - Session ID
- * @param {string} diskPath - Path to VM disk
- * @param {string} isoPath - Path to cloud-init ISO
- * @returns {string} XML domain definition
- */
-function generateDomainXML(sessionId, diskPath, isoPath) {
-  const vmName = getVMDomainName(sessionId);
-  
+function escapeXml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll("'", '&apos;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function generateVirtiofsXML(sessionId, workspacePath) {
+  return `<filesystem type='mount' accessmode='passthrough'>
+  <driver type='virtiofs'/>
+  <source dir='${escapeXml(workspacePath)}'/>
+  <target dir='workspace-${escapeXml(sessionId)}'/>
+</filesystem>`;
+}
+
+function generateDomainXML(sessionId, workspacePath, resourcePaths) {
   return `<domain type='kvm'>
-  <name>${vmName}</name>
-  <memory unit='MiB'>${vmConfig.vm.memory}</memory>
-  <vcpu placement='static'>${vmConfig.vm.cpus}</vcpu>
-  
-  <os>
-    <type arch='x86_64' machine='pc'>hvm</type>
-    <boot dev='hd'/>
-  </os>
-  
-  <features>
-    <acpi/>
-    <apic/>
-  </features>
-  
+  <name>${getVMDomainName(sessionId)}</name>
+  <memory unit='MiB'>${env.vm.memoryMb}</memory>
+  <vcpu placement='static'>${env.vm.cpus}</vcpu>
+  <memoryBacking><source type='memfd'/><access mode='shared'/></memoryBacking>
+  <os><type arch='x86_64' machine='pc'>hvm</type><boot dev='hd'/></os>
+  <features><acpi/><apic/></features>
   <cpu mode='host-passthrough'/>
-  
   <clock offset='utc'/>
-  
-  <on_poweroff>destroy</on_poweroff>
-  <on_reboot>restart</on_reboot>
-  <on_crash>destroy</on_crash>
-  
+  <on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot><on_crash>destroy</on_crash>
   <devices>
-    <!-- Boot disk (COW) -->
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2' cache='none'/>
-      <source file='${diskPath}'/>
-      <target dev='vda' bus='virtio'/>
+      <source file='${escapeXml(resourcePaths.disk)}'/><target dev='vda' bus='virtio'/>
     </disk>
-    
-    <!-- cloud-init ISO -->
     <disk type='file' device='cdrom'>
-      <driver name='qemu' type='raw'/>
-      <source file='${isoPath}'/>
-      <target dev='hdc' bus='ide'/>
-      <readonly/>
+      <driver name='qemu' type='raw'/><source file='${escapeXml(resourcePaths.cloudInitIso)}'/>
+      <target dev='hdc' bus='ide'/><readonly/>
     </disk>
-    
-    <!-- Network (NAT) -->
     <interface type='network'>
-      <source network='${vmConfig.network.libvirtNetwork}'/>
+      <source network='${escapeXml(env.vm.libvirtNetwork)}'/>
       <model type='virtio'/>
+      <port isolated='yes'/>
+      <filterref filter='clean-traffic'/>
     </interface>
-    
-    <!-- Guest agent channel -->
-    <channel type='unix'>
-      <target type='virtio' name='org.qemu.guest_agent.0'/>
-      <address type='virtio-serial' controller='0' bus='0' port='1'/>
-    </channel>
-    
+    <channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>
     <controller type='virtio-serial' index='0'/>
-    
-    <!-- Serial console -->
-    <serial type='pty'>
-      <target type='isa-serial' port='0'>
-        <model name='isa-serial'/>
-      </target>
-    </serial>
-    <console type='pty'>
-      <target type='serial' port='0'/>
-    </console>
-    
-    <!-- Video and graphics (required) -->
-    <video>
-      <model type='cirrus'/>
-    </video>
-    <graphics type='vnc' port='-1' autoport='yes'/>
+    ${generateVirtiofsXML(sessionId, workspacePath)}
+    <serial type='pty'><target type='isa-serial' port='0'/></serial>
+    <console type='pty'><target type='serial' port='0'/></console>
+    <video><model type='none'/></video>
   </devices>
 </domain>`;
 }
 
-/**
- * Wait for VM to get IP address
- * @param {string} vmDomain - VM domain name
- * @param {number} timeoutSec - Timeout in seconds
- * @returns {Promise<string>} VM IP address
- */
-async function waitForVMIP(vmDomain, timeoutSec = vmConfig.timeouts.ipWait) {
-  console.log(`[VM] Waiting for ${vmDomain} to get IP (timeout: ${timeoutSec}s)`);
-  
-  const startTime = Date.now();
-  const endTime = startTime + (timeoutSec * 1000);
-  let attempts = 0;
-  let lastError = null;
-  
-  while (Date.now() < endTime) {
-    attempts++;
-    
+async function waitForVMIP(vmDomain, timeoutSeconds = env.vm.ipWaitTimeoutSeconds) {
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  while (Date.now() < deadline) {
     try {
-      // First check if VM is running
-      const { stdout: stateOut } = await execPromise(`virsh domstate ${vmDomain}`);
-      const vmState = stateOut.trim();
-      
-      if (vmState !== 'running') {
-        console.log(`[VM Debug] Attempt ${attempts}: VM not running yet, state: ${vmState}`);
-        await new Promise(resolve => setTimeout(resolve, 2000));
+      const { stdout } = await runVirsh(['domifaddr', vmDomain, '--source', 'lease']);
+      const match = stdout.match(/ipv4\s+(\d+\.\d+\.\d+\.\d+)/);
+      if (match && !match[1].startsWith('127.')) return match[1];
+    } catch (error) {
+      // The lease may not exist until the guest has completed network setup.
+    }
+    await sleep(2000);
+  }
+  throw new Error(`Timed out waiting for ${vmDomain} to receive an IP address`);
+}
+
+function connectSSH(vmIp, privateKeyPath, timeoutMilliseconds) {
+  return new Promise((resolve, reject) => {
+    const connection = new Client();
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      if (error) {
+        connection.end();
+        reject(error);
+      } else {
+        resolve(connection);
+      }
+    };
+    connection.once('ready', () => finish());
+    connection.once('error', finish);
+    connection.connect({
+      host: vmIp,
+      port: 22,
+      username: vmConfig.ssh.username,
+      privateKey: fsSync.readFileSync(privateKeyPath),
+      readyTimeout: timeoutMilliseconds,
+      keepaliveInterval: 30000,
+      keepaliveCountMax: 3,
+    });
+  });
+}
+
+async function waitForSSH(vmIp, privateKeyPath) {
+  const deadline = Date.now() + env.vm.sshTimeoutSeconds * 1000;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const connection = await connectSSH(vmIp, privateKeyPath, 5000);
+      connection.end();
+      return;
+    } catch (error) {
+      lastError = error;
+      await sleep(2000);
+    }
+  }
+  throw new Error(`SSH did not become ready: ${lastError ? lastError.message : 'timeout'}`);
+}
+
+function executeSSHCommand(connection, command) {
+  return new Promise((resolve, reject) => {
+    connection.exec(command, (error, stream) => {
+      if (error) return reject(error);
+      let stdout = '';
+      let stderr = '';
+      stream.on('data', (data) => { stdout += data.toString(); });
+      stream.stderr.on('data', (data) => { stderr += data.toString(); });
+      stream.on('close', (code) => {
+        if (code === 0) resolve(stdout);
+        else {
+          const detail = stderr.trim() || stdout.trim() || command;
+          reject(new Error(`Remote command exited with status ${code}: ${detail}`));
+        }
+      });
+    });
+  });
+}
+
+async function waitForCloudInit(sessionId) {
+  const provisioningConnection = await getSSHConnection(sessionId);
+  const status = await executeSSHCommand(provisioningConnection, 'cloud-init status --wait --long || true');
+  await closeSSHConnection(sessionId);
+  const connection = await getSSHConnection(sessionId);
+  try {
+    await executeSSHCommand(
+      connection,
+      `uid=$(id -u); gid=$(id -g); groups=$(id -nG); mounted=no; writable=no; mountpoint -q /workspace && mounted=yes; test -w /workspace && writable=yes; if [ "$uid" != "${env.vm.workspaceUid}" ] || [ "$gid" != "${env.vm.workspaceGid}" ] || [ "$mounted" != yes ] || [ "$writable" != yes ]; then echo "uid=$uid gid=$gid groups=$groups mounted=$mounted writable=$writable"; exit 1; fi; case " $groups " in *" sudo "*) echo "devuser remains in sudo group"; exit 1;; esac`,
+    );
+  } catch (error) {
+    const detail = status.replace(/\s+/g, ' ').trim();
+    throw new Error(`Guest provisioning checks failed: ${error.message}${detail ? `; ${detail}` : ''}`);
+  }
+  if (/status:\s*error/i.test(status)) {
+    console.warn(`VM ${sessionId} cloud-init reported an error after required provisioning checks passed: ${status.replace(/\s+/g, ' ').trim()}`);
+  }
+}
+
+async function enforceCapacity(owner) {
+  const [ownerCount, activeCount, domainList] = await Promise.all([
+    TerminalSession.countDocuments({ owner, status: { $in: NONTERMINAL_STATES } }),
+    TerminalSession.countDocuments({ status: { $in: NONTERMINAL_STATES } }),
+    runVirsh(['list', '--all', '--name']),
+  ]);
+  if (ownerCount >= env.vm.maxPerUser) {
+    throw serviceError(`VM limit of ${env.vm.maxPerUser} reached for this user`, 429, 'USER_VM_LIMIT');
+  }
+  const domainCount = domainList.stdout.split('\n').filter((name) => name.trim().startsWith('apex-vm-')).length;
+  if (Math.max(activeCount, domainCount) >= env.vm.maxActive) {
+    throw serviceError('The host VM capacity has been reached', 503, 'HOST_VM_LIMIT');
+  }
+
+  await fs.mkdir(env.vm.disksPath, { recursive: true });
+  const stats = await fs.statfs(env.vm.disksPath, { bigint: true });
+  const freeBytes = stats.bavail * stats.bsize;
+  const minimumBytes = BigInt(env.vm.minimumHostFreeGb) * 1024n * 1024n * 1024n;
+  if (freeBytes < minimumBytes) {
+    throw serviceError(`Host requires at least ${env.vm.minimumHostFreeGb} GB of free VM storage`, 503, 'HOST_DISK_LIMIT');
+  }
+}
+
+async function withCapacityLock(callback) {
+  const previous = capacityQueue;
+  let release;
+  capacityQueue = new Promise((resolve) => { release = resolve; });
+  await previous;
+  try {
+    return await callback();
+  } finally {
+    release();
+  }
+}
+
+async function assertStartupOwnership(sessionId, lifecycleToken) {
+  const session = await TerminalSession.findOne({
+    _id: sessionId,
+    status: 'starting',
+    lifecycleToken,
+    cancellationRequested: { $ne: true },
+  });
+  if (!session) throw serviceError('VM startup was cancelled', 409, 'SESSION_CANCELLED');
+  return session;
+}
+
+async function waitForSessionReady(sessionId) {
+  const timeoutMilliseconds = (
+    env.vm.bootTimeoutSeconds + env.vm.ipWaitTimeoutSeconds + env.vm.sshTimeoutSeconds + 60
+  ) * 1000;
+  const deadline = Date.now() + timeoutMilliseconds;
+
+  while (Date.now() < deadline) {
+    const session = await TerminalSession.findById(sessionId);
+    if (!session) throw serviceError('VM session disappeared during startup', 500, 'SESSION_UNAVAILABLE');
+    if (['active', 'idle'].includes(session.status)) {
+      if (await isDomainRunning(session.vmDomain)) return session;
+      throw serviceError('VM session is not running', 503, 'VM_NOT_RUNNING');
+    }
+    if (['failed', 'terminated', 'cleanup_failed'].includes(session.status)) {
+      throw serviceError(session.failureReason || 'VM session failed to start', 503, 'VM_START_FAILED');
+    }
+    await sleep(500);
+  }
+  throw serviceError('Timed out waiting for the existing VM session to start', 504, 'VM_START_TIMEOUT');
+}
+
+async function startSession({ projectId, user, allowAnyProject = false }) {
+  const project = await Project.findById(projectId);
+  assertProjectAccess(project, user, allowAnyProject);
+  const owner = ownerId(user);
+  const normalizedProjectId = String(project._id);
+  const activeKey = activeKeyFor(owner, normalizedProjectId);
+
+  const existing = await TerminalSession.findOne({ activeKey });
+  if (existing) {
+    if (existing.status === 'starting') {
+      const reusable = await waitForSessionReady(existing._id);
+      return { session: reusable, sessionId: String(reusable._id), reused: true };
+    }
+    if (['active', 'idle'].includes(existing.status) && await isDomainRunning(existing.vmDomain)) {
+      const reusable = existing.status === 'idle' ? await touchSession(existing._id) : existing;
+      return { session: reusable, sessionId: String(existing._id), reused: true };
+    }
+    const cleaned = await cleanupSession(existing, 'failed', 'Existing VM session was not healthy');
+    if (!cleaned || !TERMINAL_STATES.includes(cleaned.status)) {
+      throw serviceError('The previous VM session could not be cleaned up safely', 503, 'VM_CLEANUP_PENDING');
+    }
+  }
+
+  const lifecycleToken = randomUUID();
+  const session = new TerminalSession({
+    project: project._id,
+    owner,
+    ownerRole: user.role,
+    status: 'starting',
+    activeKey,
+    lifecycleToken,
+    lastActivityAt: new Date(),
+  });
+  const sessionId = String(session._id);
+  session.vmDomain = getVMDomainName(sessionId);
+  session.workspacePath = getWorkspacePath(project._id);
+  session.resourcePaths = getResourcePaths(sessionId);
+
+  try {
+    await withCapacityLock(async () => {
+      await enforceCapacity(owner);
+      await session.save();
+    });
+  } catch (error) {
+    if (error && error.code === 11000) {
+      const winner = await TerminalSession.findOne({ activeKey });
+      if (winner) {
+        const ready = winner.status === 'starting' ? await waitForSessionReady(winner._id) : winner;
+        return { session: ready, sessionId: String(ready._id), reused: true };
+      }
+    }
+    throw error;
+  }
+
+  try {
+    await ensureProjectWorkspace(project);
+    await assertStartupOwnership(sessionId, lifecycleToken);
+    const publicKey = await generateSSHKeyPair(sessionId, session.resourcePaths);
+    await assertStartupOwnership(sessionId, lifecycleToken);
+    await createCOWDisk(session.resourcePaths);
+    await assertStartupOwnership(sessionId, lifecycleToken);
+    await createCloudInitISO(sessionId, publicKey, session.resourcePaths);
+    await Promise.all([
+      fs.writeFile(session.resourcePaths.virtiofsXml, generateVirtiofsXML(sessionId, session.workspacePath)),
+      fs.writeFile(session.resourcePaths.domainXml, generateDomainXML(sessionId, session.workspacePath, session.resourcePaths)),
+    ]);
+    await assertStartupOwnership(sessionId, lifecycleToken);
+    await runVirsh(['define', session.resourcePaths.domainXml]);
+    await runVirsh(['start', session.vmDomain]);
+    session.vmIp = await waitForVMIP(session.vmDomain);
+    await TerminalSession.updateOne(
+      { _id: sessionId, status: 'starting', lifecycleToken, cancellationRequested: { $ne: true } },
+      { $set: { vmIp: session.vmIp } },
+    );
+    await assertStartupOwnership(sessionId, lifecycleToken);
+    await waitForSSH(session.vmIp, session.resourcePaths.privateKey);
+    await waitForCloudInit(sessionId);
+
+    const activeSession = await TerminalSession.findOneAndUpdate(
+      { _id: sessionId, status: 'starting', lifecycleToken, cancellationRequested: { $ne: true } },
+      {
+        $set: { status: 'active', lastActivityAt: new Date(), cancellationRequested: false },
+        $unset: { idleSince: 1, expiresAt: 1, failureReason: 1 },
+      },
+      { new: true },
+    );
+    if (!activeSession) throw serviceError('VM startup was cancelled', 409, 'SESSION_CANCELLED');
+    return {
+      session: activeSession,
+      sessionId,
+      vmIp: activeSession.vmIp,
+      workspacePath: activeSession.workspacePath,
+      reused: false,
+    };
+  } catch (error) {
+    const cancelled = error.code === 'SESSION_CANCELLED';
+    await cleanupSession(sessionId, cancelled ? 'terminated' : 'failed', error.message, {
+      expectedLifecycleToken: lifecycleToken,
+      includeStarting: true,
+    });
+    throw serviceError(`Failed to start VM session: ${error.message}`, error.statusCode || 500, 'VM_START_FAILED');
+  }
+}
+
+async function getSSHConnection(sessionId) {
+  const id = String(sessionId);
+  const existing = sshConnections.get(id);
+  if (existing && existing._sock && existing._sock.readable) return existing;
+  if (existing) sshConnections.delete(id);
+  if (sshConnectionPromises.has(id)) return sshConnectionPromises.get(id);
+
+  const connecting = (async () => {
+    const session = await TerminalSession.findById(id);
+    if (!session || !['active', 'idle', 'starting'].includes(session.status) || !session.vmIp) {
+      throw serviceError('VM session is not available', 404, 'SESSION_UNAVAILABLE');
+    }
+    const keyPath = getResourcePaths(id).privateKey;
+    const connection = await connectSSH(session.vmIp, keyPath, env.vm.sshTimeoutSeconds * 1000);
+    if (sshConnectionPromises.get(id) !== connecting) {
+      connection.end();
+      throw serviceError('VM session connection was closed', 409, 'SESSION_UNAVAILABLE');
+    }
+    const removeCachedConnection = () => {
+      if (sshConnections.get(id) === connection) sshConnections.delete(id);
+    };
+    connection.on('end', removeCachedConnection);
+    connection.on('close', removeCachedConnection);
+    sshConnections.set(id, connection);
+    return connection;
+  })();
+  sshConnectionPromises.set(id, connecting);
+  try {
+    return await connecting;
+  } finally {
+    if (sshConnectionPromises.get(id) === connecting) sshConnectionPromises.delete(id);
+  }
+}
+
+async function touchSession(sessionId, instanceId) {
+  const now = new Date();
+  const update = {
+    $set: { status: 'active', lastActivityAt: now },
+    $unset: { idleSince: 1, expiresAt: 1 },
+  };
+  const options = {};
+  if (instanceId) {
+    update.$set['instances.$[instance].lastActivityAt'] = now;
+    options.arrayFilters = [{ 'instance.instanceId': instanceId }];
+  }
+  return TerminalSession.findOneAndUpdate(
+    { _id: sessionId, status: { $in: ['active', 'idle'] } },
+    update,
+    { new: true, ...options },
+  );
+}
+
+async function touchPreviewSession(sessionId) {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + env.vm.idleTimeoutMinutes * 60 * 1000);
+  const idle = await TerminalSession.findOneAndUpdate(
+    { _id: sessionId, status: 'idle' },
+    { $set: { lastActivityAt: now, idleSince: now, expiresAt } },
+    { new: true },
+  );
+  if (idle) return idle;
+  return TerminalSession.findOneAndUpdate(
+    { _id: sessionId, status: 'active' },
+    { $set: { lastActivityAt: now } },
+    { new: true },
+  );
+}
+
+async function addTerminalInstance(sessionId, instanceId, socketId) {
+  const now = new Date();
+  await TerminalSession.updateOne(
+    { _id: sessionId },
+    { $pull: { instances: { status: { $ne: 'active' } } } },
+  );
+  const session = await TerminalSession.findOneAndUpdate(
+    {
+      _id: sessionId,
+      status: { $in: ['active', 'idle'] },
+      instances: { $not: { $elemMatch: { instanceId, status: 'active' } } },
+      $expr: {
+        $lt: [
+          { $size: { $filter: { input: '$instances', as: 'instance', cond: { $eq: ['$$instance.status', 'active'] } } } },
+          5,
+        ],
+      },
+    },
+    {
+      $push: { instances: { instanceId, socketId, status: 'active', createdAt: now, lastActivityAt: now } },
+      $set: { status: 'active', lastActivityAt: now },
+      $unset: { idleSince: 1, expiresAt: 1 },
+    },
+    { new: true },
+  );
+  if (!session) throw serviceError('Terminal instance limit reached or session unavailable', 409, 'INSTANCE_UNAVAILABLE');
+  return session;
+}
+
+async function closeTerminalInstance(sessionId, instanceId) {
+  const now = new Date();
+  await TerminalSession.updateOne(
+    { _id: sessionId, instances: { $elemMatch: { instanceId, status: 'active' } } },
+    {
+      $set: {
+        'instances.$[instance].status': 'closed',
+        'instances.$[instance].socketId': null,
+        'instances.$[instance].closedAt': now,
+      },
+    },
+    { arrayFilters: [{ 'instance.instanceId': instanceId, 'instance.status': 'active' }] },
+  );
+  return markSessionIdle(sessionId);
+}
+
+async function markSessionIdle(sessionId) {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + env.vm.idleTimeoutMinutes * 60 * 1000);
+  return TerminalSession.findOneAndUpdate(
+    {
+      _id: sessionId,
+      status: 'active',
+      instances: { $not: { $elemMatch: { status: 'active' } } },
+    },
+    { $set: { status: 'idle', idleSince: now, lastActivityAt: now, expiresAt } },
+    { new: true },
+  );
+}
+
+async function closeSSHConnection(sessionId) {
+  const id = String(sessionId);
+  const connection = sshConnections.get(id);
+  sshConnections.delete(id);
+  const connecting = sshConnectionPromises.get(id);
+  sshConnectionPromises.delete(id);
+  if (connection) connection.end();
+  if (connecting) await connecting.then((pendingConnection) => pendingConnection.end()).catch(() => {});
+}
+
+async function removeResourceFiles(sessionId) {
+  const resources = getResourcePaths(sessionId);
+  const files = [
+    resources.disk,
+    resources.domainXml,
+    resources.cloudInitIso,
+    resources.privateKey,
+    resources.publicKey,
+    resources.virtiofsXml,
+  ];
+  const errors = [];
+  await fs.rm(resources.cloudInitDirectory, { recursive: true, force: true }).catch((error) => errors.push(error.message));
+  for (const file of files) {
+    await fs.rm(file, { force: true }).catch((error) => errors.push(error.message));
+  }
+  return errors;
+}
+
+async function recordCleanupFailure(sessionId, lifecycleToken, reason, errors) {
+  const failureReason = [reason, ...errors].filter(Boolean).join('; ') || 'VM cleanup could not be verified';
+  const retryAt = new Date(Date.now() + env.vm.cleanupIntervalSeconds * 1000);
+  await TerminalSession.updateOne(
+    { _id: sessionId, status: 'stopping', lifecycleToken },
+    { $set: { status: 'cleanup_failed', failureReason, expiresAt: retryAt } },
+  );
+  return TerminalSession.findById(sessionId);
+}
+
+async function cleanupSession(sessionOrId, finalStatus = 'terminated', reason = null, options = {}) {
+  const sessionId = String(sessionOrId && sessionOrId._id ? sessionOrId._id : sessionOrId);
+  const current = await TerminalSession.findById(sessionId);
+  if (!current) return null;
+  if (TERMINAL_STATES.includes(current.status)) return current;
+
+  const allowedStatuses = options.expectedStatus
+    ? [options.expectedStatus]
+    : ['active', 'idle', 'cleanup_failed'];
+  if (options.includeStarting) allowedStatuses.push('starting');
+  if (options.reconcile) allowedStatuses.push('stopping');
+  const lifecycleToken = randomUUID();
+  const claim = {
+    _id: sessionId,
+    status: { $in: allowedStatuses },
+  };
+  if (options.expectedLifecycleToken) claim.lifecycleToken = options.expectedLifecycleToken;
+  if (options.expectedExpiresAt) claim.expiresAt = options.expectedExpiresAt;
+
+  const session = await TerminalSession.findOneAndUpdate(
+    claim,
+    { $set: { status: 'stopping', lifecycleToken } },
+    { new: true },
+  );
+  if (!session) return TerminalSession.findById(sessionId);
+
+  const vmDomain = getVMDomainName(sessionId);
+  const errors = [];
+
+  await closeSSHConnection(sessionId).catch((error) => errors.push(error.message));
+  let domainState;
+  try {
+    domainState = await getDomainState(vmDomain);
+    if (!['not found', 'shut off', 'shutoff'].includes(domainState)) {
+      await runVirsh(['destroy', vmDomain]);
+      domainState = await getDomainState(vmDomain);
+      if (!['not found', 'shut off', 'shutoff'].includes(domainState)) {
+        throw new Error(`VM remained in state ${domainState} after destroy`);
+      }
+    }
+
+    if (domainState !== 'not found') {
+      try {
+        await runVirsh(['undefine', vmDomain, '--nvram']);
+      } catch (error) {
+        const stateAfterFailure = await getDomainState(vmDomain);
+        if (stateAfterFailure !== 'not found') await runVirsh(['undefine', vmDomain]);
+      }
+      if (await getDomainState(vmDomain) !== 'not found') {
+        throw new Error('VM domain still exists after undefine');
+      }
+    }
+  } catch (error) {
+    errors.push(error.message);
+    return recordCleanupFailure(sessionId, lifecycleToken, reason, errors);
+  }
+
+  errors.push(...await removeResourceFiles(sessionId));
+  if (errors.length) return recordCleanupFailure(sessionId, lifecycleToken, reason, errors);
+
+  const failureReason = [reason, ...errors].filter(Boolean).join('; ') || null;
+  const result = await TerminalSession.findOneAndUpdate(
+    { _id: sessionId, status: 'stopping', lifecycleToken },
+    {
+      $set: {
+        status: finalStatus,
+        failureReason: finalStatus === 'failed' ? failureReason : (errors.length ? failureReason : null),
+        instances: [],
+        cancellationRequested: false,
+      },
+      $unset: { activeKey: 1, expiresAt: 1, idleSince: 1, lifecycleToken: 1 },
+    },
+    { new: true },
+  );
+  return result || TerminalSession.findById(sessionId);
+}
+
+async function terminateSession(sessionId) {
+  const session = await TerminalSession.findById(sessionId);
+  if (!session) return null;
+  if (session.status === 'starting') {
+    return TerminalSession.findOneAndUpdate(
+      { _id: sessionId, status: 'starting' },
+      { $set: { cancellationRequested: true } },
+      { new: true },
+    );
+  }
+  if (session.status === 'stopping') return session;
+  return cleanupSession(session, 'terminated');
+}
+
+async function cleanupExpiredSessions() {
+  const expired = await TerminalSession.find({
+    status: { $in: ['idle', 'cleanup_failed'] },
+    expiresAt: { $lte: new Date() },
+  });
+  const results = [];
+  for (const session of expired) {
+    const finalStatus = session.status === 'cleanup_failed' ? 'failed' : 'terminated';
+    results.push(await cleanupSession(session, finalStatus, null, {
+      expectedStatus: session.status,
+      expectedExpiresAt: session.expiresAt,
+    }));
+  }
+  return results.length;
+}
+
+async function markUnattendedSessionsIdle() {
+  const quietSeconds = Math.max(60, env.vm.cleanupIntervalSeconds * 2);
+  const cutoff = new Date(Date.now() - quietSeconds * 1000);
+  const sessions = await TerminalSession.find({
+    status: 'active',
+    lastActivityAt: { $lte: cutoff },
+    instances: { $not: { $elemMatch: { status: 'active' } } },
+  }).select('_id lastActivityAt');
+  let updated = 0;
+  for (const session of sessions) {
+    const now = new Date();
+    const result = await TerminalSession.updateOne(
+      {
+        _id: session._id,
+        status: 'active',
+        lastActivityAt: session.lastActivityAt,
+        instances: { $not: { $elemMatch: { status: 'active' } } },
+      },
+      {
+        $set: {
+          status: 'idle',
+          idleSince: now,
+          lastActivityAt: now,
+          expiresAt: new Date(now.getTime() + env.vm.idleTimeoutMinutes * 60 * 1000),
+        },
+      },
+    );
+    updated += result.modifiedCount;
+  }
+  return updated;
+}
+
+async function reconcileSessions() {
+  const sessions = await TerminalSession.find({ status: { $in: NONTERMINAL_STATES } });
+  for (const session of sessions) {
+    const sessionId = String(session._id);
+    if (['stopping', 'cleanup_failed'].includes(session.status)) {
+      await cleanupSession(session, session.status === 'stopping' ? 'terminated' : 'failed', 'Retried interrupted shutdown', {
+        reconcile: true,
+      });
+      continue;
+    }
+
+    if (session.status === 'starting' && session.cancellationRequested) {
+      await cleanupSession(session, 'terminated', 'Completed requested startup cancellation', {
+        includeStarting: true,
+        expectedLifecycleToken: session.lifecycleToken,
+      });
+      continue;
+    }
+
+    try {
+      if (!await isDomainRunning(getVMDomainName(sessionId))) {
+        await cleanupSession(session, 'failed', 'VM domain was not running during startup reconciliation', {
+          includeStarting: true,
+          expectedLifecycleToken: session.lifecycleToken,
+        });
         continue;
       }
-      
-      // Try method 1: Get IP via virsh domifaddr (DHCP lease)
-      try {
-        const { stdout: ifaddrOut } = await execPromise(`virsh domifaddr ${vmDomain} --source lease`);
-        console.log(`[VM Debug] Attempt ${attempts}: domifaddr output:\n${ifaddrOut}`);
-        
-        // Parse output: "vnet0      52:54:00:xx:xx:xx    ipv4         192.168.122.x/24"
-        const lines = ifaddrOut.split('\n');
-        for (const line of lines) {
-          const match = line.match(/ipv4\s+(\d+\.\d+\.\d+\.\d+)/);
-          if (match && !match[1].startsWith('127.')) {
-            const ip = match[1];
-            console.log(`[VM] Got IP via DHCP for ${vmDomain}: ${ip} (attempt ${attempts})`);
-            return ip;
-          }
-        }
-      } catch (dhcpError) {
-        console.log(`[VM Debug] Attempt ${attempts}: DHCP method failed: ${dhcpError.message.substring(0, 80)}`);
-      }
-      
-      // Try method 2: Get IP via guest agent (if DHCP didn't work)
-      try {
-        const { stdout } = await execPromise(
-          `virsh qemu-agent-command ${vmDomain} '{"execute":"guest-network-get-interfaces"}' --timeout 3`
-        );
-        
-        const response = JSON.parse(stdout);
-        
-        if (response && response.return) {
-          for (const iface of response.return) {
-            if (iface.name !== 'lo' && iface['ip-addresses']) {
-              for (const addr of iface['ip-addresses']) {
-                if (addr['ip-address-type'] === 'ipv4' && !addr['ip-address'].startsWith('127.')) {
-                  const ip = addr['ip-address'];
-                  console.log(`[VM] Got IP via guest agent for ${vmDomain}: ${ip} (attempt ${attempts})`);
-                  return ip;
-                }
-              }
-            }
-          }
-        }
-      } catch (agentError) {
-        console.log(`[VM Debug] Attempt ${attempts}: Guest agent not ready: ${agentError.message.substring(0, 80)}`);
-      }
-      
-      console.log(`[VM Debug] Attempt ${attempts}: No IP found yet, waiting...`);
-    } catch (error) {
-      lastError = error.message;
-      console.log(`[VM Debug] Attempt ${attempts} error: ${error.message.substring(0, 100)}`);
-    }
-    
-    // Wait before next attempt (2-5 seconds)
-    const waitTime = Math.min(2000 + (attempts * 500), 5000);
-    await new Promise(resolve => setTimeout(resolve, waitTime));
-  }
-  
-  console.error(`[VM Error] Last error: ${lastError}`);
-  throw new Error(`Timeout waiting for VM IP after ${timeoutSec}s (${attempts} attempts). Last error: ${lastError}`);
-}
-
-/**
- * Test SSH connection to VM with retry logic
- * @param {string} vmIp - VM IP address
- * @param {string} privateKeyPath - Path to SSH private key
- * @param {number} timeoutSec - Total timeout in seconds
- * @param {number} maxRetries - Maximum number of retry attempts
- * @returns {Promise<void>}
- */
-async function testSSHConnection(vmIp, privateKeyPath, timeoutSec = 60, maxRetries = 12) {
-  console.log(`[VM] Testing SSH connection to ${vmIp} (max ${maxRetries} attempts, ${timeoutSec}s total)`);
-  
-  const startTime = Date.now();
-  const endTime = startTime + (timeoutSec * 1000);
-  let lastError = null;
-  
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    // Check if we've exceeded total timeout
-    if (Date.now() > endTime) {
-      throw new Error(`SSH connection timeout after ${timeoutSec}s. Last error: ${lastError}`);
-    }
-    
-    try {
-      await new Promise((resolve, reject) => {
-        const conn = new ssh2.Client();
-        const attemptTimeout = setTimeout(() => {
-          conn.end();
-          reject(new Error('Connection attempt timeout'));
-        }, 5000); // 5 second timeout per attempt
-        
-        conn.on('ready', () => {
-          clearTimeout(attemptTimeout);
-          console.log(`[VM] SSH connection successful to ${vmIp} (attempt ${attempt})`);
-          conn.end();
-          resolve();
-        });
-        
-        conn.on('error', (err) => {
-          clearTimeout(attemptTimeout);
-          reject(err);
-        });
-        
-        try {
-          const privateKey = fsSync.readFileSync(privateKeyPath);
-          
-          conn.connect({
-            host: vmIp,
-            port: 22,
-            username: vmConfig.ssh.username,
-            privateKey: privateKey,
-            readyTimeout: 5000
-          });
-        } catch (error) {
-          clearTimeout(attemptTimeout);
-          reject(error);
-        }
-      });
-      
-      // Success! Connection established
-      return;
-      
-    } catch (error) {
-      lastError = error.message;
-      console.log(`[VM Debug] SSH attempt ${attempt}/${maxRetries} failed: ${error.message.substring(0, 60)}`);
-      
-      // Don't wait after the last attempt
-      if (attempt < maxRetries && Date.now() < endTime) {
-        // Wait 5 seconds before next attempt
-        await new Promise(resolve => setTimeout(resolve, 5000));
-      }
-    }
-  }
-  
-  throw new Error(`SSH connection failed after ${maxRetries} attempts. Last error: ${lastError}`);
-}
-
-/**
- * Start a new VM for a project
- * @param {string} projectId - Project MongoDB ID
- * @param {string} userId - User MongoDB ID
- * @param {string} userRole - 'admin' or 'student'
- * @returns {Promise<Object>} { sessionId, vmIp, proxies }
- */
-async function startVM(projectId, userId, userRole) {
-  const sessionId = uuidv4();
-  const vmDomain = getVMDomainName(sessionId);
-  
-  console.log(`[VM] Starting VM for project ${projectId}, session ${sessionId}`);
-  
-  let diskPath, isoPath, keyPair;
-  
-  try {
-    // 1. Generate SSH keypair
-    keyPair = await generateSSHKeyPair(sessionId);
-    
-    // 2. Create COW disk
-    diskPath = await createCOWDisk(sessionId);
-    
-    // 3. Create cloud-init ISO
-    isoPath = await createCloudInitISO(sessionId, keyPair.publicKey);
-    
-    // 4. Generate domain XML
-    const domainXML = generateDomainXML(sessionId, diskPath, isoPath);
-    const xmlPath = path.join(vmConfig.paths.disks, `${sessionId}.xml`);
-    await fs.writeFile(xmlPath, domainXML);
-    
-    // 5. Create (define) and start VM
-    console.log(`[VM] Creating VM domain ${vmDomain}`);
-    await execPromise(`virsh define "${xmlPath}"`);
-    console.log(`[VM Debug] VM defined successfully`);
-    
-    await execPromise(`virsh start ${vmDomain}`);
-    console.log(`[VM Debug] VM start command executed`);
-    
-    // Wait a moment for VM to initialize
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    
-    // Check VM state
-    const { stdout: vmState } = await execPromise(`virsh domstate ${vmDomain}`);
-    console.log(`[VM Debug] VM state after start: ${vmState.trim()}`);
-    
-    // 6. Wait for VM IP
-    const vmIp = await waitForVMIP(vmDomain);
-    
-    // 7. Test SSH connection
-    await testSSHConnection(vmIp, keyPair.privateKeyPath);
-    
-    // 8. Setup port forwarding
-    console.log(`[VM] Setting up port proxies for ${sessionId}`);
-    const proxies = await portProxy.setupProxies(sessionId, vmIp);
-    
-    // 9. Create TerminalSession in database
-    const session = new TerminalSession({
-      backend: 'vm',
-      vmDomain,
-      vmIp,
-      sshPort: 22,
-      sshKeyPath: keyPair.privateKeyPath,
-      project: projectId,
-      [userRole]: userId,
-      userRole,
-      status: 'active',
-      shares: [],
-      proxies: proxies,
-      instances: []
-    });
-    
-    await session.save();
-    
-    // Track active VM
-    activeVMs.set(sessionId, {
-      vmDomain,
-      vmIp,
-      diskPath,
-      isoPath,
-      keyPath: keyPair.privateKeyPath,
-      xmlPath
-    });
-    
-    console.log(`[VM] VM started successfully: ${sessionId} (${vmIp})`);
-    
-    return {
-      sessionId: session._id.toString(),
-      vmIp,
-      proxies
-    };
-    
-  } catch (error) {
-    console.error(`[VM] Failed to start VM for ${sessionId}:`, error);
-    
-    // Cleanup on error
-    await cleanupVMResources(sessionId, vmDomain, diskPath, isoPath, keyPair?.privateKeyPath).catch(err => {
-      console.error(`[VM] Cleanup failed:`, err);
-    });
-    
-    throw new Error(`Failed to start VM: ${error.message}`);
-  }
-}
-
-/**
- * Cleanup VM resources
- * @param {string} sessionId - Session ID
- * @param {string} vmDomain - VM domain name
- * @param {string} diskPath - Disk path
- * @param {string} isoPath - ISO path
- * @param {string} keyPath - SSH key path
- */
-async function cleanupVMResources(sessionId, vmDomain, diskPath, isoPath, keyPath) {
-  console.log(`[VM] Cleaning up resources for ${sessionId}`);
-  
-  const errors = [];
-  
-  // Close SSH connection
-  if (sshConnections.has(sessionId)) {
-    try {
-      sshConnections.get(sessionId).end();
-      sshConnections.delete(sessionId);
-    } catch (err) {
-      errors.push(`SSH cleanup: ${err.message}`);
-    }
-  }
-  
-  // Cleanup port proxies
-  try {
-    await portProxy.cleanupProxies(sessionId);
-  } catch (err) {
-    errors.push(`Proxy cleanup: ${err.message}`);
-  }
-  
-  // Stop VM
-  if (vmDomain) {
-    try {
-      await execPromise(`virsh shutdown ${vmDomain} --mode acpi`).catch(() => {});
-      await new Promise(resolve => setTimeout(resolve, vmConfig.timeouts.vmShutdown * 1000));
-      
-      // Force destroy if still running
-      try {
-        await execPromise(`virsh destroy ${vmDomain}`);
-      } catch (err) {
-        // Already stopped
-      }
-      
-      // Undefine VM
-      await execPromise(`virsh undefine ${vmDomain}`);
-    } catch (err) {
-      errors.push(`VM shutdown: ${err.message}`);
-    }
-  }
-  
-  // Delete files
-  const filesToDelete = [
-    diskPath,
-    isoPath,
-    keyPath,
-    keyPath ? `${keyPath}.pub` : null,
-    diskPath ? diskPath.replace('.qcow2', '.xml') : null
-  ].filter(Boolean);
-  
-  for (const file of filesToDelete) {
-    try {
-      await fs.unlink(file);
-    } catch (err) {
-      // File might not exist
-    }
-  }
-  
-  // Remove from active VMs
-  activeVMs.delete(sessionId);
-  
-  if (errors.length > 0) {
-    console.warn(`[VM] Cleanup completed with errors:`, errors);
-  } else {
-    console.log(`[VM] Cleanup completed successfully for ${sessionId}`);
-  }
-}
-
-/**
- * Terminate a VM session
- * @param {string} sessionId - Session ID
- * @returns {Promise<void>}
- */
-async function terminateVM(sessionId) {
-  console.log(`[VM] Terminating VM for session ${sessionId}`);
-  
-  try {
-    // Get session from database
-    const session = await TerminalSession.findById(sessionId);
-    if (!session || session.backend !== 'vm') {
-      throw new Error(`VM session not found: ${sessionId}`);
-    }
-    
-    // Get VM info
-    const vmInfo = activeVMs.get(sessionId) || {
-      vmDomain: session.vmDomain,
-      diskPath: path.join(vmConfig.paths.disks, `${sessionId}.qcow2`),
-      isoPath: path.join(vmConfig.paths.isos, `${sessionId}.iso`),
-      keyPath: session.sshKeyPath,
-      xmlPath: path.join(vmConfig.paths.disks, `${sessionId}.xml`)
-    };
-    
-    // Cleanup all resources
-    await cleanupVMResources(
-      sessionId,
-      vmInfo.vmDomain,
-      vmInfo.diskPath,
-      vmInfo.isoPath,
-      vmInfo.keyPath
-    );
-    
-    // Update session in database
-    session.status = 'terminated';
-    session.endTime = new Date();
-    await session.save();
-    
-    console.log(`[VM] VM terminated successfully: ${sessionId}`);
-    
-  } catch (error) {
-    console.error(`[VM] Failed to terminate VM ${sessionId}:`, error);
-    throw new Error(`Failed to terminate VM: ${error.message}`);
-  }
-}
-
-/**
- * Attach project folder to VM
- * @param {string} sessionId - Session ID
- * @param {string} hostPath - Full path on host
- * @param {string} mountPoint - Mount point in VM (default: /workspace)
- * @returns {Promise<Object>} { success: true, mountPoint }
- */
-async function attachFolder(sessionId, hostPath, mountPoint = '/workspace') {
-  console.log(`[VM] Attaching folder for ${sessionId}: ${hostPath} → ${mountPoint}`);
-  
-  try {
-    // Get session
-    const session = await TerminalSession.findById(sessionId);
-    if (!session || session.backend !== 'vm') {
-      throw new Error(`VM session not found: ${sessionId}`);
-    }
-    
-    console.log(`[VM Debug] Session found: ${session.vmDomain} (${session.vmIp})`);
-    
-    // Validate host path (security check)
-    // Note: uploads folder is in parent directory (APEX/uploads, not APEX/server/uploads)
-    const allowedBase = path.join(process.cwd(), '..', 'uploads', 'extracted');
-    const normalizedPath = path.normalize(hostPath);
-    console.log(`[VM Debug] process.cwd(): ${process.cwd()}`);
-    console.log(`[VM Debug] Normalized path: ${normalizedPath}`);
-    console.log(`[VM Debug] Allowed base: ${allowedBase}`);
-    
-    if (!normalizedPath.startsWith(allowedBase)) {
-      throw new Error(`Path not allowed: ${hostPath}`);
-    }
-    
-    // Check if path exists
-    try {
-      await fs.access(normalizedPath);
-      const stats = await fs.stat(normalizedPath);
-      console.log(`[VM Debug] Host path exists: ${normalizedPath} (${stats.isDirectory() ? 'directory' : 'file'})`);
-    } catch (accessErr) {
-      console.error(`[VM Debug] Host path does not exist: ${normalizedPath}`);
-      throw new Error(`Host path does not exist: ${hostPath}`);
-    }
-    
-    // Try virtiofs first
-    console.log(`[VM Debug] Attempting virtiofs attachment...`);
-    try {
-      await attachViaVirtiofs(session.vmDomain, sessionId, normalizedPath, mountPoint, session.vmIp, session.sshKeyPath);
-      
-      // Update session
-      session.shares.push({
-        hostPath: normalizedPath,
-        mountPoint,
-        attachedAt: new Date()
-      });
+      session.vmDomain = getVMDomainName(sessionId);
+      session.resourcePaths = getResourcePaths(sessionId);
+      session.workspacePath = getWorkspacePath(session.project);
+      if (!session.vmIp) session.vmIp = await waitForVMIP(session.vmDomain);
       await session.save();
-      
-      console.log(`[VM] Folder attached via virtiofs: ${sessionId}`);
-      return { success: true, mountPoint, method: 'virtiofs' };
-      
-    } catch (virtiofErr) {
-      console.error(`[VM Debug] virtiofs failed:`, virtiofErr);
-      console.warn(`[VM] virtiofs failed, trying SSHFS fallback:`, virtiofErr.message);
-      
-      // Fallback to SSHFS
-      console.log(`[VM Debug] Attempting SSHFS fallback...`);
-      try {
-        await attachViaSSHFS(session.vmIp, session.sshKeyPath, normalizedPath, mountPoint, sessionId);
-        
-        // Update session
-        session.shares.push({
-          hostPath: normalizedPath,
-          mountPoint,
-          attachedAt: new Date()
-        });
-        await session.save();
-        
-        console.log(`[VM] Folder attached via SSHFS: ${sessionId}`);
-        return { success: true, mountPoint, method: 'sshfs' };
-      } catch (sshfsErr) {
-        console.error(`[VM Debug] SSHFS also failed:`, sshfsErr);
-        throw sshfsErr;
-      }
-    }
-    
-  } catch (error) {
-    console.error(`[VM] Failed to attach folder for ${sessionId}:`, error);
-    throw new Error(`Failed to attach folder: ${error.message}`);
-  }
-}
-
-/**
- * Attach folder via virtiofs
- */
-async function attachViaVirtiofs(vmDomain, sessionId, hostPath, mountPoint, vmIp, sshKeyPath) {
-  console.log(`[VM Debug] virtiofs: Creating filesystem device XML`);
-  
-  // Create filesystem device XML
-  const fsXML = `<filesystem type='mount' accessmode='passthrough'>
-  <driver type='virtiofs'/>
-  <source dir='${hostPath}'/>
-  <target dir='workspace-${sessionId}'/>
-</filesystem>`;
-  
-  const fsXMLPath = path.join(vmConfig.paths.disks, `${sessionId}-fs.xml`);
-  await fs.writeFile(fsXMLPath, fsXML);
-  console.log(`[VM Debug] virtiofs: XML written to ${fsXMLPath}`);
-  
-  // Attach device
-  console.log(`[VM Debug] virtiofs: Attaching device to ${vmDomain}`);
-  const { stdout, stderr } = await execPromise(`virsh attach-device ${vmDomain} "${fsXMLPath}" --live`);
-  console.log(`[VM Debug] virtiofs attach stdout:`, stdout);
-  if (stderr) console.log(`[VM Debug] virtiofs attach stderr:`, stderr);
-  
-  // Mount in VM via SSH
-  console.log(`[VM Debug] virtiofs: Getting SSH connection`);
-  const conn = await getSSHConnection(sessionId);
-  
-  console.log(`[VM Debug] virtiofs: Creating mount point ${mountPoint}`);
-  await executeSSHCommand(conn, `sudo mkdir -p ${mountPoint}`);
-  
-  console.log(`[VM Debug] virtiofs: Mounting workspace-${sessionId} to ${mountPoint}`);
-  await executeSSHCommand(conn, `sudo mount -t virtiofs workspace-${sessionId} ${mountPoint}`);
-  
-  console.log(`[VM Debug] virtiofs: Changing ownership to ${vmConfig.ssh.username}`);
-  await executeSSHCommand(conn, `sudo chown -R ${vmConfig.ssh.username}:${vmConfig.ssh.username} ${mountPoint}`);
-}
-
-/**
- * Attach folder via SCP (copy files into VM) - Simple and reliable fallback
- */
-async function attachViaSSHFS(vmIp, sshKeyPath, hostPath, mountPoint, sessionId) {
-  console.log(`[VM Debug] SCP: Copying files from ${hostPath} to VM ${vmIp}:${mountPoint}`);
-  
-  // First, ensure mount point exists in VM
-  const mkdirCmd = `ssh -i ${sshKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${vmConfig.ssh.username}@${vmIp} "mkdir -p ${mountPoint}"`;
-  try {
-    await execPromise(mkdirCmd);
-    console.log(`[VM Debug] SCP: Mount point ${mountPoint} created`);
-  } catch (mkdirErr) {
-    console.warn(`[VM Debug] SCP: mkdir warning:`, mkdirErr.message);
-  }
-  
-  try {
-    // Use rsync over SSH for efficient transfer
-    const rsyncCmd = `rsync -avz -e "ssh -i ${sshKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" ${hostPath}/ ${vmConfig.ssh.username}@${vmIp}:${mountPoint}/`;
-    console.log(`[VM Debug] SCP: Running rsync command`);
-    
-    const { stdout, stderr } = await execPromise(rsyncCmd);
-    console.log(`[VM Debug] SCP rsync stdout:`, stdout.substring(0, 500));
-    if (stderr) console.log(`[VM Debug] SCP rsync stderr:`, stderr);
-    
-    console.log(`[VM Debug] SCP: Files copied successfully via rsync`);
-  } catch (rsyncErr) {
-    console.warn(`[VM Debug] rsync failed, trying scp fallback:`, rsyncErr.message);
-    
-    // Fallback to plain scp if rsync not available
-    const scpCmd = `scp -r -i ${sshKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${hostPath}/* ${vmConfig.ssh.username}@${vmIp}:${mountPoint}/`;
-    console.log(`[VM Debug] SCP: Running scp command`);
-    
-    const { stdout, stderr } = await execPromise(scpCmd);
-    console.log(`[VM Debug] SCP scp stdout:`, stdout);
-    if (stderr) console.log(`[VM Debug] SCP scp stderr:`, stderr);
-    
-    console.log(`[VM Debug] SCP: Files copied successfully via scp`);
-  }
-  
-  // Verify files were copied by listing directory contents
-  console.log(`[VM Debug] SCP: Verifying files in ${mountPoint}`);
-  const verifyCmd = `ssh -i ${sshKeyPath} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${vmConfig.ssh.username}@${vmIp} "ls -la ${mountPoint} | head -20"`;
-  try {
-    const { stdout } = await execPromise(verifyCmd);
-    console.log(`[VM Debug] SCP: Directory listing:\n${stdout}`);
-  } catch (verifyErr) {
-    console.warn(`[VM Debug] SCP: Verification failed:`, verifyErr.message);
-  }
-}
-
-/**
- * Get or create SSH connection for session
- * @param {string} sessionId - Session ID
- * @returns {Promise<ssh2.Client>} SSH client
- */
-async function getSSHConnection(sessionId) {
-  // Check if connection exists
-  if (sshConnections.has(sessionId)) {
-    const conn = sshConnections.get(sessionId);
-    // Check if still connected
-    if (conn._sock && conn._sock.readable) {
-      return conn;
-    } else {
-      sshConnections.delete(sessionId);
-    }
-  }
-  
-  // Get session from database
-  const session = await TerminalSession.findById(sessionId);
-  if (!session || session.backend !== 'vm') {
-    throw new Error(`VM session not found: ${sessionId}`);
-  }
-  
-  console.log(`[VM] Creating SSH connection for ${sessionId} to ${session.vmIp}`);
-  
-  // Create new connection
-  const conn = new ssh2.Client();
-  
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      conn.end();
-      reject(new Error('SSH connection timeout'));
-    }, vmConfig.timeouts.sshConnect * 1000);
-    
-    conn.on('ready', () => {
-      clearTimeout(timeout);
-      console.log(`[VM] SSH connection established for ${sessionId}`);
-      
-      // Setup keep-alive
-      conn.on('end', () => {
-        console.log(`[VM] SSH connection ended for ${sessionId}`);
-        sshConnections.delete(sessionId);
-      });
-      
-      sshConnections.set(sessionId, conn);
-      resolve(conn);
-    });
-    
-    conn.on('error', (err) => {
-      clearTimeout(timeout);
-      console.error(`[VM] SSH connection error for ${sessionId}:`, err);
-      reject(err);
-    });
-    
-    try {
-      const privateKey = fsSync.readFileSync(session.sshKeyPath);
-      
-      conn.connect({
-        host: session.vmIp,
-        port: session.sshPort,
-        username: vmConfig.ssh.username,
-        privateKey: privateKey,
-        keepaliveInterval: 30000,
-        keepaliveCountMax: 3,
-        readyTimeout: vmConfig.timeouts.sshConnect * 1000
-      });
+      await waitForSSH(session.vmIp, session.resourcePaths.privateKey);
+      await waitForCloudInit(sessionId);
+      session.instances = [];
+      session.activeKey = activeKeyFor(String(session.owner), String(session.project));
+      session.setIdle(env.vm.idleTimeoutMinutes * 60 * 1000);
+      await session.save();
     } catch (error) {
-      clearTimeout(timeout);
-      reject(error);
-    }
-  });
-}
-
-/**
- * Execute command via SSH
- * @param {ssh2.Client} conn - SSH connection
- * @param {string} command - Command to execute
- * @returns {Promise<string>} Command output
- */
-function executeSSHCommand(conn, command) {
-  return new Promise((resolve, reject) => {
-    console.log(`[VM Debug] SSH Exec: ${command.substring(0, 100)}`);
-    
-    conn.exec(command, (err, stream) => {
-      if (err) {
-        console.error(`[VM Debug] SSH Exec error:`, err);
-        return reject(err);
+      if (error.code === 'LIBVIRT_UNAVAILABLE') {
+        console.error(`VM reconciliation deferred: ${error.message}`);
+        continue;
       }
-      
-      let output = '';
-      let errorOutput = '';
-      
-      stream.on('data', (data) => {
-        output += data.toString();
+      await cleanupSession(session, 'failed', `Startup reconciliation failed: ${error.message}`, {
+        includeStarting: true,
+        expectedLifecycleToken: session.lifecycleToken,
       });
-      
-      stream.stderr.on('data', (data) => {
-        errorOutput += data.toString();
-      });
-      
-      stream.on('close', (code) => {
-        if (code !== 0) {
-          console.error(`[VM Debug] SSH command failed (code ${code}):`, errorOutput || output);
-          reject(new Error(`Command failed (code ${code}): ${errorOutput || output}`));
-        } else {
-          console.log(`[VM Debug] SSH command success (${output.length} bytes)`);
-          if (errorOutput) {
-            console.log(`[VM Debug] SSH stderr:`, errorOutput);
-          }
-          // Show first 200 chars of output for debugging
-          if (output.length > 0 && output.length < 500) {
-            console.log(`[VM Debug] SSH output:`, output);
-          } else if (output.length > 0) {
-            console.log(`[VM Debug] SSH output (truncated):`, output.substring(0, 200) + '...');
-          }
-          resolve(output);
-        }
-      });
-    });
-  });
+    }
+  }
+  return sessions.length;
 }
 
-/**
- * Get VM port mappings
- * @param {string} sessionId - Session ID
- * @returns {Promise<Object>} Port mappings
- */
+let cleanupTimer = null;
+let cleanupInProgress = false;
+
+function startCleanupWorker() {
+  if (cleanupTimer) return;
+  cleanupTimer = setInterval(async () => {
+    if (cleanupInProgress) return;
+    cleanupInProgress = true;
+    try {
+      await markUnattendedSessionsIdle();
+      await cleanupExpiredSessions();
+    } catch (error) {
+      console.error(`VM cleanup worker failed: ${error.message}`);
+    } finally {
+      cleanupInProgress = false;
+    }
+  }, env.vm.cleanupIntervalSeconds * 1000);
+  cleanupTimer.unref();
+}
+
+function stopCleanupWorker() {
+  if (cleanupTimer) clearInterval(cleanupTimer);
+  cleanupTimer = null;
+}
+
 async function getVMPorts(sessionId) {
-  const session = await TerminalSession.findById(sessionId);
-  if (!session || session.backend !== 'vm') {
-    throw new Error(`VM session not found: ${sessionId}`);
-  }
-  
-  // Convert Map to object if needed
-  if (session.proxies instanceof Map) {
-    return Object.fromEntries(session.proxies);
-  }
-  
-  return session.proxies || {};
+  const session = await TerminalSession.findOne({ _id: sessionId, status: { $in: ['active', 'idle'] } });
+  if (!session) throw serviceError('VM session not found', 404, 'SESSION_NOT_FOUND');
+  return env.vm.previewPorts;
 }
 
-/**
- * Get all active VMs
- * @returns {Array} Array of VM info
- */
-function getActiveVMs() {
-  return Array.from(activeVMs.entries()).map(([sessionId, info]) => ({
-    sessionId,
-    ...info
-  }));
+// Compatibility for callers that previously attached after start; workspaces are now mounted at boot.
+async function attachFolder(sessionId, hostPath, mountPoint = '/workspace') {
+  const session = await TerminalSession.findById(sessionId);
+  if (!session || path.resolve(hostPath) !== path.resolve(session.workspacePath) || mountPoint !== '/workspace') {
+    throw serviceError('The requested workspace is not part of this VM session', 400, 'INVALID_WORKSPACE');
+  }
+  return { success: true, mountPoint, method: 'virtiofs' };
 }
 
 module.exports = {
-  startVM,
-  terminateVM,
-  attachFolder,
+  startSession,
+  touchSession,
+  touchPreviewSession,
+  markSessionIdle,
+  terminateSession,
+  reconcileSessions,
+  cleanupExpiredSessions,
+  markUnattendedSessionsIdle,
+  startCleanupWorker,
+  stopCleanupWorker,
+  addTerminalInstance,
+  closeTerminalInstance,
   getSSHConnection,
+  executeSSHCommand,
   getVMPorts,
-  getActiveVMs,
-  executeSSHCommand
+  attachFolder,
+  isDomainRunning,
+  _private: {
+    activeKeyFor,
+    assertProjectAccess,
+    getResourcePaths,
+    getVMDomainName,
+    getWorkspacePath,
+    validateArchiveEntry,
+    generateDomainXML,
+  },
 };
