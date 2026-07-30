@@ -1,9 +1,6 @@
 const Project = require('../models/Project');
 const TerminalSession = require('../models/TerminalSession');
-const dockerService = require('../services/dockerService');
 const vmService = require('../services/vmService');
-const vmConfig = require('../config/vm-config');
-const path = require('path');
 
 // @desc    Get all projects with detailed stats
 // @route   GET /api/admin/projects
@@ -126,153 +123,19 @@ const reviewProject = async (req, res, next) => {
 // @access  Private (Admin only)
 const startTerminalSession = async (req, res, next) => {
   try {
-    const { projectId } = req.params;
-    const backend = vmConfig.backend;
-
-    // Check backend availability
-    if (backend === 'docker') {
-      const isDockerRunning = await dockerService.checkDockerRunning();
-      if (!isDockerRunning) {
-        return res.status(500).json({
-          success: false,
-          message: 'Docker service unavailable. Please contact system administrator.'
-        });
-      }
-    }
-
-    // Check if project exists
-    const project = await Project.findById(projectId);
-    
-    if (!project) {
-      res.status(404);
-      throw new Error('Project not found');
-    }
-    
-    // Check if there's already an active session
-    const existingSession = await TerminalSession.findOne({
-      project: projectId,
-      admin: req.user._id,
-      status: 'active'
+    const result = await vmService.startSession({
+      projectId: req.params.projectId,
+      user: req.user,
+      allowAnyProject: true,
     });
-    
-    console.log(`[Admin Controller] Existing session check:`, existingSession ? existingSession._id.toString() : 'none');
-    
-    if (existingSession) {
-      console.log(`[Admin Controller] Found existing session: ${existingSession._id}`);
-      console.log(`[Admin Controller] Session backend: ${existingSession.backend}`);
-      console.log(`[Admin Controller] Session VM IP: ${existingSession.vmIp}`);
-      console.log(`[Admin Controller] Session VM Domain: ${existingSession.vmDomain}`);
-      
-      // For VM sessions, verify the VM is still running
-      if (existingSession.backend === 'vm' && existingSession.vmDomain) {
-        try {
-          const { exec } = require('child_process');
-          const util = require('util');
-          const execPromise = util.promisify(exec);
-          
-          const { stdout } = await execPromise(`virsh domstate ${existingSession.vmDomain} 2>/dev/null || echo "not-found"`);
-          const vmState = stdout.trim();
-          console.log(`[Admin Controller] VM state check: ${vmState}`);
-          
-          if (vmState !== 'running') {
-            console.log(`[Admin Controller] VM is not running (state: ${vmState}), cleaning up stale session`);
-            
-            // Mark session as terminated
-            existingSession.status = 'terminated';
-            existingSession.endedAt = new Date();
-            await existingSession.save();
-            
-            // Clean up any leftover VM resources
-            try {
-              await vmService.terminateVM(existingSession._id.toString());
-            } catch (cleanupErr) {
-              console.error('[Admin Controller] Cleanup error (non-fatal):', cleanupErr.message);
-            }
-            
-            // Don't return - fall through to create new session
-            console.log(`[Admin Controller] Stale session cleaned up, creating new session`);
-          } else {
-            console.log(`[Admin Controller] VM is running, reusing session`);
-            return res.status(200).json({
-              success: true,
-              message: 'Terminal session already exists',
-              data: {
-                sessionId: existingSession._id
-              }
-            });
-          }
-        } catch (vmCheckErr) {
-          console.error('[Admin Controller] VM state check failed:', vmCheckErr.message);
-          // If check fails, assume VM is dead and continue to create new session
-          existingSession.status = 'terminated';
-          existingSession.endedAt = new Date();
-          await existingSession.save();
-        }
-      } else {
-        // Docker session - return existing
-        return res.status(200).json({
-          success: true,
-          message: 'Terminal session already exists',
-          data: {
-            sessionId: existingSession._id
-          }
-        });
-      }
-    }
-    
-    // Start new session based on backend
-    let session;
-    if (backend === 'vm') {
-      // Start VM and attach project folder
-      const vmResult = await vmService.startVM(projectId, req.user._id, 'admin');
-      
-      console.log(`[Admin Controller] VM started: ${vmResult.sessionId}`);
-      console.log(`[Admin Controller] Project files:`, project.files);
-      console.log(`[Admin Controller] Files length:`, project.files?.length);
-      console.log(`[Admin Controller] __dirname: ${__dirname}`);
-      
-      // Attach project files if they exist
-      // __dirname is /home/ani/Projects/APEX/server/controllers
-      // Need to go up 2 levels: ../../uploads/extracted/
-      const projectPath = path.join(__dirname, '../../uploads/extracted/', projectId);
-      console.log(`[Admin Controller] Project path: ${projectPath}`);
-      
-      // Check if path exists
-      const fs = require('fs').promises;
-      try {
-        await fs.access(projectPath);
-        console.log(`[Admin Controller] Project path exists, attempting to attach folder`);
-        
-        try {
-          await vmService.attachFolder(vmResult.sessionId, projectPath, '/workspace');
-          console.log(`[Admin Controller] Attached project folder to VM: ${projectPath}`);
-        } catch (attachError) {
-          console.error('[Admin Controller] Failed to attach folder:', attachError);
-          // Continue anyway - folder can be attached later if needed
-        }
-      } catch (pathError) {
-        console.log(`[Admin Controller] Project path does not exist: ${projectPath}`);
-      }
-      
-      session = { sessionId: vmResult.sessionId };
-    } else {
-      // Start Docker container (existing logic)
-      session = await dockerService.startContainer(projectId, req.user._id);
-    }
-    
-    res.status(201).json({
+    res.status(result.reused ? 200 : 201).json({
       success: true,
-      message: 'Terminal session started successfully',
-      data: {
-        sessionId: session.sessionId
-      }
+      message: result.reused ? 'Terminal session reused' : 'Terminal session started',
+      data: { sessionId: result.sessionId },
     });
   } catch (error) {
-    console.error('Terminal session start error:', error);
-    res.status(500).json({
-      message: error.message || 'Failed to start terminal session',
-      stack: process.env.NODE_ENV === 'production' ? null : error.stack
-    });
+    if (error.statusCode) res.status(error.statusCode);
+    next(error);
   }
 };
 
@@ -283,10 +146,9 @@ const terminateTerminalSession = async (req, res, next) => {
   try {
     const sessionId = req.params.sessionId;
     
-    // Check if session exists and belongs to this admin
     const session = await TerminalSession.findOne({
       _id: sessionId,
-      admin: req.user._id
+      owner: req.user._id,
     });
     
     if (!session) {
@@ -294,18 +156,15 @@ const terminateTerminalSession = async (req, res, next) => {
       throw new Error('Terminal session not found');
     }
     
-    // Terminate based on backend
-    let result;
-    if (session.backend === 'vm') {
-      await vmService.terminateVM(sessionId);
-      result = { message: 'VM terminal session terminated successfully' };
-    } else {
-      result = await dockerService.terminateContainer(sessionId);
+    const result = await vmService.terminateSession(sessionId);
+    if (result.status === 'cleanup_failed') {
+      return res.status(503).json({ success: false, message: 'VM cleanup is pending and will be retried' });
     }
+    const pending = ['starting', 'stopping'].includes(result.status);
     
-    res.status(200).json({
+    res.status(pending ? 202 : 200).json({
       success: true,
-      message: result.message
+      message: pending ? 'VM terminal session termination requested' : 'VM terminal session terminated successfully'
     });
   } catch (error) {
     next(error);
@@ -318,9 +177,9 @@ const terminateTerminalSession = async (req, res, next) => {
 const getTerminalSessions = async (req, res, next) => {
   try {
     const sessions = await TerminalSession.find({
-      admin: req.user._id,
-      status: 'active'
-    }).populate({
+      owner: req.user._id,
+      status: { $in: ['starting', 'active', 'idle'] },
+    }).select('project status lastActivityAt idleSince expiresAt createdAt updatedAt').populate({
       path: 'project',
       select: 'name student',
       populate: {
