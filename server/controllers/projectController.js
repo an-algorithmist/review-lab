@@ -1,7 +1,16 @@
 const Project = require('../models/Project');
-const User = require('../models/User');
-const fs = require('fs');
+const fs = require('fs').promises;
 const path = require('path');
+const { directories } = require('../services/storageService');
+const TerminalSession = require('../models/TerminalSession');
+const Chat = require('../models/Chat');
+const vmService = require('../services/vmService');
+const {
+  extractProjectArchive,
+  getProjectWorkspacePath,
+  getStoredZipPath,
+} = require('../services/projectWorkspaceService');
+
 
 // @desc    Get all projects (for students: only their own projects)
 // @route   GET /api/projects
@@ -90,90 +99,57 @@ const getProject = async (req, res, next) => {
 // @route   POST /api/projects
 // @access  Private (Student only)
 const createProject = async (req, res, next) => {
+  let project;
   try {
-    console.log('=== CREATE PROJECT DEBUG ===');
-    console.log('User:', req.user ? { id: req.user._id, role: req.user.role } : 'NOT AUTHENTICATED');
-    console.log('Body:', req.body);
-    console.log('Files:', req.files);
-    console.log('File keys:', req.files ? Object.keys(req.files) : 'NO FILES');
-    
     // Only students can create projects
     if (req.user.role !== 'student') {
       res.status(403);
       throw new Error('Only students can create projects');
     }
-    
-    // Debug file upload check
-    console.log('Checking files...');
-    console.log('req.files exists:', !!req.files);
-    console.log('req.files.zipFile exists:', !!(req.files && req.files.zipFile));
-    console.log('req.files.latexFile exists:', !!(req.files && req.files.latexFile));
-    
-    // Check if files were uploaded
-    // Note: multer.fields() returns arrays, so check if array exists and has at least one file
-    if (!req.files || 
-        !req.files.zipFile || !Array.isArray(req.files.zipFile) || req.files.zipFile.length === 0 || 
-        !req.files.latexFile || !Array.isArray(req.files.latexFile) || req.files.latexFile.length === 0) {
-      console.error('File upload check FAILED');
-      console.error('req.files:', req.files);
+
+    if (!req.file) {
       res.status(400);
-      throw new Error('Please upload both project zip and LaTeX files');
+      throw new Error('Please upload a project zip file');
     }
-    
-    console.log('Files check passed');
+
     const { name, description, stack } = req.body;
-    console.log('Parsed body - name:', name, 'description:', description, 'stack:', stack);
-    
-    // Safely parse stack
-    let parsedStack = [];
+
+    let parsedStack;
     try {
-      parsedStack = stack ? JSON.parse(stack) : [];
-      console.log('Parsed stack:', parsedStack);
-    } catch (err) {
-      console.error('Error parsing stack:', err);
+      parsedStack = typeof stack === 'string' ? JSON.parse(stack) : stack;
+    } catch (error) {
       res.status(400);
       throw new Error('Invalid stack format');
     }
-    
-    console.log('Creating project in database...');
-    // Create project
-    const project = await Project.create({
+
+    project = await Project.create({
       name,
       description,
       student: req.user._id,
       stack: parsedStack,
-      latexFilePath: req.files.latexFile[0].path,
-      zipFilePath: req.files.zipFile[0].path,
+      zipFilePath: req.file.path,
       status: 'submitted'
     });
-    
-    console.log('Project created successfully:', project._id);
+
+    const extractedPath = await extractProjectArchive(project);
+    project.extractedPath = extractedPath;
+    await project.save();
+
     res.status(201).json({
       success: true,
       data: project
     });
   } catch (error) {
-    // Log the full error for debugging
-    console.error('=== CREATE PROJECT ERROR ===');
-    console.error('Error name:', error.name);
-    console.error('Error message:', error.message);
-    console.error('Error stack:', error.stack);
-    console.error('Error full:', JSON.stringify(error, null, 2));
-    
-    // Delete uploaded files if project creation fails
-    if (req.files) {
-      try {
-        if (req.files.zipFile && req.files.zipFile[0]) {
-          console.log('Deleting zip file:', req.files.zipFile[0].path);
-          fs.unlinkSync(req.files.zipFile[0].path);
-        }
-        if (req.files.latexFile && req.files.latexFile[0]) {
-          console.log('Deleting latex file:', req.files.latexFile[0].path);
-          fs.unlinkSync(req.files.latexFile[0].path);
-        }
-      } catch (fsError) {
-        console.error('Error deleting files:', fsError);
-      }
+    if (project) {
+      await fs.rm(getProjectWorkspacePath(project._id), { recursive: true, force: true }).catch(() => {});
+      await project.deleteOne().catch((cleanupError) => {
+        console.error('Failed to roll back project creation:', cleanupError.message);
+      });
+    }
+    if (req.file) {
+      await fs.rm(getStoredZipPath(req.file.path), { force: true }).catch((cleanupError) => {
+        console.error('Failed to clean up project upload:', cleanupError.message);
+      });
     }
     next(error);
   }
@@ -255,21 +231,33 @@ const deleteProject = async (req, res, next) => {
       throw new Error('Not authorized to delete this project');
     }
     
-    // Delete associated files
-    if (fs.existsSync(project.zipFilePath)) {
-      fs.unlinkSync(project.zipFilePath);
+    const sessions = await TerminalSession.find({
+      project: project._id,
+      status: { $in: TerminalSession.NONTERMINAL_STATES },
+    });
+    for (const session of sessions) {
+      const cleaned = await vmService.terminateSession(session._id);
+      if (!cleaned || !TerminalSession.TERMINAL_STATES.includes(cleaned.status)) {
+        res.status(503);
+        throw new Error('Project VM cleanup could not be verified; project deletion was cancelled');
+      }
     }
-    
-    if (fs.existsSync(project.latexFilePath)) {
-      fs.unlinkSync(project.latexFilePath);
-    }
-    
-    // Delete extracted files if they exist
-    if (project.extractedPath && fs.existsSync(project.extractedPath)) {
-      fs.rmdirSync(project.extractedPath, { recursive: true });
-    }
-    
-    await project.remove();
+
+    await fs.rm(getStoredZipPath(project.zipFilePath), { force: true });
+    await fs.rm(getProjectWorkspacePath(project._id), { recursive: true, force: true });
+    await fs.rm(path.join(directories.backups, project._id.toString()), { recursive: true, force: true });
+
+    const chats = await Chat.find({ project: project._id }).select('messages.attachments.filename');
+    const attachmentFiles = chats.flatMap((chat) => chat.messages.flatMap((message) => (
+      message.attachments.map((attachment) => path.join(directories.chat, path.basename(attachment.filename)))
+    )));
+    await Promise.all(attachmentFiles.map((file) => fs.rm(file, { force: true })));
+    await Promise.all([
+      Chat.deleteMany({ project: project._id }),
+      TerminalSession.deleteMany({ project: project._id }),
+    ]);
+
+    await project.deleteOne();
     
     res.status(200).json({
       success: true,
