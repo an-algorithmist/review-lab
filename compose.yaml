@@ -1,0 +1,25 @@
+services:
+  mongodb:
+    image: mongo:7.0-jammy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - apex-mongodb:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - apex-ollama:/root/.ollama
+
+volumes:
+  apex-mongodb:
+  apex-ollama:
