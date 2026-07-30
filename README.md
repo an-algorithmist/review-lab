@@ -1,173 +1,95 @@
-# Review Lab - Code Review Reimagined
+# APEX
 
-![License](https://img.shields.io/badge/license-ISC-blue.svg)
-![Node](https://img.shields.io/badge/node-%3E%3D14.0.0-brightgreen)
-![MongoDB](https://img.shields.io/badge/MongoDB-4.4%2B-green)
-![Docker](https://img.shields.io/badge/Docker-required-blue)
+APEX is a project review workspace for students and reviewers. A submitted ZIP becomes a durable browser-editable workspace that can be mounted into a dedicated KVM/libvirt VM for terminal work, securely previewed in the browser, discussed through project chat, and reviewed without moving between tools.
 
-A powerful platform where students submit projects and reviewers provide real-time feedback through an integrated IDE, live chat, and AI assistance. Built with MERN stack (MongoDB, Express.js, React, Node.js).
+## Capabilities
 
-## 🚀 Features
+- Student ZIP submissions with project metadata and review status
+- Reviewer and student dashboards with role-based authorization
+- Browser IDE backed by one durable project workspace
+- One isolated VM per owner/project, with up to five terminal tabs
+- Idle VM reuse and verified, retryable resource cleanup
+- Authenticated HTTP and WebSocket preview gateway for common development ports
+- Project-scoped real-time chat and protected attachments
+- Local streaming coding assistance through Ollama
 
-- **Smart Submissions**: Students can easily submit projects with descriptions, zip files, and LaTeX documentation
-- **Real-Time Chat**: Instant communication between students and reviewers with Socket.io powered messaging
-- **Integrated IDE**: Edit code directly in the browser with full-featured IDE and syntax highlighting
-- **Containerized Terminal**: Execute commands safely in Docker containers for secure code testing
-- **AI Assistant**: OpenAI integration for code suggestions, debugging, and best practices
-- **Dual Access**: Separate portals for students and reviewers with tailored workflows
-- **Modern UI**: Apple-inspired design with glassmorphism and smooth animations
+Docker is used only for local MongoDB and Ollama infrastructure. Submitted projects execute in VMs, not containers.
 
-## 📋 Prerequisites
+## Stack
 
-- Node.js (v14.x or higher)
-- MongoDB Atlas account (FREE) - [Sign up here](https://www.mongodb.com/cloud/atlas/register)
-  - OR MongoDB locally (v4.4 or higher)
-- Docker (for terminal functionality)
-- npm or yarn
+- Client: Vite, React 18, Redux, Tailwind CSS 4, shadcn/ui, Monaco, Xterm.js
+- Server: Node.js, Express, Socket.IO, Mongoose, JWT
+- Runtime: MongoDB, Ollama, QEMU/KVM, libvirt, virtiofs, SSH
+- Default AI model: `qwen2.5-coder:1.5b`
 
-## 🛠️ Quick Start
+## Quick Start
 
-### 1. Clone the repository
+Requirements: Node.js 20+, npm, Docker for local infrastructure, and a Linux host with KVM/libvirt for project execution.
 
 ```bash
-git clone https://github.com/The-code-is-secret/APEX.git
-cd APEX
-```
-
-### 2. Install dependencies
-
-```bash
-# Install all dependencies (server + client)
+npm install
 npm run install:all
-
-# Or install separately:
-# Server dependencies
-npm install --prefix server
-
-# Client dependencies
-npm install --prefix client
+cp server/.env.example server/.env
+docker compose up -d mongodb ollama
+docker compose exec ollama ollama pull qwen2.5-coder:1.5b
 ```
 
-### 3. Configure environment variables
+Set a strong `JWT_SECRET` and a separate `PREVIEW_SECRET` in `server/.env`. Then prepare the VM base image:
 
 ```bash
-cp .env.example .env
+sudo systemctl enable --now libvirtd
+npm --prefix server run vm:setup
 ```
 
-Edit `.env` with your configuration (MongoDB URI, JWT secret, etc.)
-
-**For MongoDB Atlas Setup:** See [MongoDB Atlas Quick Start](docs/mongodb/MONGODB_ATLAS_QUICK_START.md) (Recommended - takes 15 minutes)
-
-**For Local MongoDB:** Use `mongodb://localhost:27017/project-management`
-
-### 4. Set up the database and create admin user
+Start both applications:
 
 ```bash
-npm run setup
-```
-
-### 5. Run the application
-
-```bash
-# Run both client and server (recommended)
 npm run dev:full
-
-# Or run separately:
-# Terminal 1 - Server
-npm start
-
-# Terminal 2 - Client
-npm run client
 ```
 
-The application will be available at:
-- Frontend: http://localhost:3000
-- Backend: http://localhost:5000
+- Client: `http://localhost:5173`
+- API health: `http://localhost:5000/api/health`
 
-## 📖 Documentation
+The VM setup requires privileged host configuration. See [`docs/VM_HOST_SETUP.md`](docs/VM_HOST_SETUP.md) before starting terminal sessions.
 
-### Setup Guides
-- **[Quick Start with MongoDB Atlas](docs/mongodb/MONGODB_ATLAS_QUICK_START.md)** - 15-minute setup guide (Recommended)
-- **[Detailed MongoDB Atlas Guide](docs/mongodb/MONGODB_ATLAS_SETUP_GUIDE.md)** - Complete setup with troubleshooting
-- **[Full Setup Guide](docs/SETUP_GUIDE.md)** - Detailed local setup instructions
-- **[Quick Reference](docs/QUICK_REFERENCE.md)** - Commands and API reference
+## Runtime Defaults
 
-### Additional Resources
-For detailed setup instructions, configuration options, and troubleshooting, please see the [docs/](docs/) directory.
+- VM: 2 vCPU, 1536 MB RAM, sparse 40 GB qcow2 disk
+- Capacity: 1 VM per user, 2 VMs globally
+- Idle timeout: 30 minutes
+- Terminal tabs: 5 per VM session
+- Project ZIP: 50 MB
+- IDE uploads: 25 MB per file, up to 20 files
+- Chat attachments: 10 MB each, up to 5 files
+- Preview ports: `5173`, `5174`, `3000`, `3001`, `4200`, `5000`, `8000`, `8080`, `8081`, `9000`
 
-## 🏗️ Project Structure
+All limits are configurable in [`server/.env.example`](server/.env.example).
 
-```
-APEX/
-├── client/              # React frontend application
-│   ├── src/            # Source files
-│   └── public/         # Static files
-├── server/              # Express backend API
-│   ├── config/         # Configuration files
-│   ├── controllers/    # Route controllers
-│   ├── middlewares/    # Custom middleware
-│   ├── models/         # MongoDB models
-│   ├── routes/         # API routes
-│   ├── scripts/        # Setup and utility scripts
-│   └── services/       # Business logic (Docker, Socket.IO)
-├── docs/                # Documentation
-│   ├── mongodb/        # MongoDB setup guides
-│   ├── docker/         # Docker configuration docs
-│   └── api/            # API documentation (future)
-├── scripts/             # Project setup scripts
-├── docker/              # Docker configuration files
-├── uploads/             # File uploads (created at runtime)
-└── docker-compose.yml   # Docker Compose configuration
-```
+## Security Model
 
-## 🔑 Default Admin Credentials
+- Students can access only their own projects and VM sessions.
+- VM domains, disks, SSH keys, and cloud-init files are keyed by terminal session ID.
+- Libvirt ports are isolated and filtered; remote VM display is disabled.
+- Project paths reject traversal and symlink escapes.
+- VM cleanup retains resources unless shutdown and undefinition are verified.
+- Preview access uses short-lived, single-use exchange tokens and HttpOnly scoped cookies.
+- AI prompts stay local unless the configured Ollama endpoint is remote.
 
-After running the setup script:
-- **Username**: `admin`
-- **Email**: `admin@apex.com`
-- **Password**: `admin123`
-
-⚠️ **Please change the default password after first login!**
-
-## 🐳 Docker Support
-
-Run the entire stack using Docker Compose:
+## Verification
 
 ```bash
-docker-compose up
+npm --prefix server test
+npm --prefix client run build
+npm --prefix server audit
+npm --prefix client audit
 ```
 
-## 🛡️ Security
+Live VM tests require a running `qemu:///system` libvirt service and the prepared base image.
 
-- JWT-based authentication
-- Password hashing with bcryptjs
-- Helmet.js for HTTP headers security
-- Rate limiting to prevent abuse
-- Input validation and sanitization
+## Documentation
 
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## 📝 License
-
-This project is licensed under the ISC License - see the [LICENSE](LICENSE) file for details.
-
-## 📞 Support
-
-For detailed documentation and troubleshooting, see [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)
-
-## 👥 Authors
-
-- The-code-is-secret
-
-## 🙏 Acknowledgments
-
-- Built with the MERN stack
-- Terminal functionality powered by xterm.js and Docker
-- UI components from Material-UI
-
----
-
-**Version**: 1.0.0  
-**Last Updated**: October 17, 2025
+- [`docs/LOCAL_DEVELOPMENT.md`](docs/LOCAL_DEVELOPMENT.md): local installation, configuration, and troubleshooting
+- [`docs/VM_HOST_SETUP.md`](docs/VM_HOST_SETUP.md): KVM/libvirt host and base-image preparation
+- [`docs/VM_PREVIEWS.md`](docs/VM_PREVIEWS.md): authenticated HTTP and WebSocket previews
+- [`docs/MONGODB_ATLAS.md`](docs/MONGODB_ATLAS.md): optional MongoDB Atlas configuration
+- [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md): repository map and runtime boundaries
