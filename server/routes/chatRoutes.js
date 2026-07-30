@@ -11,9 +11,11 @@ const { protect } = require('../middlewares/authMiddleware');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const Project = require('../models/Project');
+const { directories } = require('../services/storageService');
 
 // Ensure chat uploads directory exists
-const chatUploadDir = path.join(__dirname, '../../uploads/chat');
+const chatUploadDir = directories.chat;
 if (!fs.existsSync(chatUploadDir)) {
   fs.mkdirSync(chatUploadDir, { recursive: true });
 }
@@ -65,10 +67,24 @@ const upload = multer({
   fileFilter: fileFilter
 });
 
+const authorizeProject = async (req, res, next) => {
+  try {
+    const project = await Project.findById(req.params.projectId).select('student');
+    if (!project) return res.status(404).json({ message: 'Project not found' });
+    if (req.user.role !== 'admin' && String(project.student) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'Not authorized to access this chat' });
+    }
+    req.chatProject = project;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Routes
 router.get('/unread', protect, getUnreadCount);
 router.get('/:projectId', protect, getChat);
-router.post('/:projectId/message', protect, upload.array('attachments', 5), sendMessage);
+router.post('/:projectId/message', protect, authorizeProject, upload.array('attachments', 5), sendMessage);
 router.put('/:projectId/read', protect, markAsRead);
 router.get('/attachment/:filename', protect, downloadAttachment);
 

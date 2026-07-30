@@ -3,6 +3,7 @@ const Project = require('../models/Project');
 const asyncHandler = require('express-async-handler');
 const path = require('path');
 const fs = require('fs').promises;
+const { directories } = require('../services/storageService');
 
 // @desc    Get or create chat for a project
 // @route   GET /api/chat/:projectId
@@ -56,7 +57,10 @@ exports.getChat = asyncHandler(async (req, res) => {
 exports.sendMessage = asyncHandler(async (req, res) => {
   const { projectId } = req.params;
   const { content } = req.body;
-  const files = req.files;
+  const files = req.files || [];
+  let messageSaved = false;
+
+  try {
 
   // Validate
   if (!content && (!files || files.length === 0)) {
@@ -128,6 +132,12 @@ exports.sendMessage = asyncHandler(async (req, res) => {
     success: true,
     data: newMessage
   });
+  messageSaved = true;
+  } finally {
+    if (!messageSaved) {
+      await Promise.all(files.map((file) => fs.rm(file.path, { force: true }).catch(() => {})));
+    }
+  }
 });
 
 // @desc    Mark messages as read
@@ -166,7 +176,24 @@ exports.markAsRead = asyncHandler(async (req, res) => {
 // @access  Private (Student/Admin)
 exports.downloadAttachment = asyncHandler(async (req, res) => {
   const { filename } = req.params;
-  const filePath = path.join(__dirname, '../../uploads/chat', filename);
+  if (filename !== path.basename(filename)) {
+    res.status(400);
+    throw new Error('Invalid attachment name');
+  }
+
+  const chat = await Chat.findOne({ 'messages.attachments.filename': filename }).select('project');
+  if (!chat) {
+    res.status(404);
+    throw new Error('Attachment not found');
+  }
+  const project = await Project.findById(chat.project).select('student');
+  const authorized = project && (req.user.role === 'admin' || String(project.student) === String(req.user._id));
+  if (!authorized) {
+    res.status(403);
+    throw new Error('Not authorized to access this attachment');
+  }
+
+  const filePath = path.join(directories.chat, filename);
 
   try {
     await fs.access(filePath);

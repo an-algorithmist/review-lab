@@ -14,6 +14,7 @@ node_modules/
 /client/build
 /build
 /dist
+.playwright-mcp/
 
 # Logs
 logs

@@ -1,125 +1,72 @@
 #!/bin/bash
 
-# APEX Project - Quick Setup Script
-# This script automates the initial setup of the APEX project
+set -e
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SERVER_ENV="$ROOT_DIR/server/.env"
+SERVER_ENV_EXAMPLE="$ROOT_DIR/server/.env.example"
 
 echo "================================================"
-echo "   APEX Project Management System Setup"
+echo "   APEX Local Setup"
 echo "================================================"
-echo ""
+echo
 
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+cd "$ROOT_DIR"
 
-# Check if Node.js is installed
 echo "Checking prerequisites..."
-if ! command -v node &> /dev/null; then
-    echo -e "${RED}Error: Node.js is not installed.${NC}"
-    echo "Please install Node.js from https://nodejs.org/"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "Error: Node.js is not installed."
+    echo "Install Node.js and rerun this script."
     exit 1
 fi
+echo "OK: Node.js $(node -v)"
 
-NODE_VERSION=$(node -v)
-echo -e "${GREEN}✓ Node.js installed: $NODE_VERSION${NC}"
-
-# Check if npm is installed
-if ! command -v npm &> /dev/null; then
-    echo -e "${RED}Error: npm is not installed.${NC}"
+if ! command -v npm >/dev/null 2>&1; then
+    echo "Error: npm is not installed."
     exit 1
 fi
+echo "OK: npm $(npm -v)"
 
-NPM_VERSION=$(npm -v)
-echo -e "${GREEN}✓ npm installed: $NPM_VERSION${NC}"
-
-# Check if MongoDB is installed
-if ! command -v mongod &> /dev/null; then
-    echo -e "${YELLOW}⚠ Warning: MongoDB may not be installed or not in PATH${NC}"
-    echo "Please ensure MongoDB is installed and running."
+if ! command -v docker >/dev/null 2>&1; then
+    echo "Warning: Docker is not installed."
+    echo "Provide MongoDB and Ollama yourself, or install Docker for local infrastructure."
 fi
 
-# Check if Docker is installed
-if ! command -v docker &> /dev/null; then
-    echo -e "${YELLOW}⚠ Warning: Docker is not installed.${NC}"
-    echo "Terminal functionality will not work without Docker."
-    echo "Please install Docker from https://www.docker.com/"
-fi
-
-echo ""
-echo "================================================"
-echo "Installing dependencies..."
-echo "================================================"
-
-# Install server dependencies
-echo "Installing server dependencies..."
+echo
+echo "Installing root dependencies..."
 npm install
-if [ $? -ne 0 ]; then
-    echo -e "${RED}Error: Failed to install server dependencies${NC}"
-    exit 1
-fi
-echo -e "${GREEN}✓ Server dependencies installed${NC}"
 
-# Install client dependencies
-echo "Installing client dependencies..."
-cd client
-npm install
-if [ $? -ne 0 ]; then
-    echo -e "${RED}Error: Failed to install client dependencies${NC}"
-    exit 1
-fi
-cd ..
-echo -e "${GREEN}✓ Client dependencies installed${NC}"
+echo
+echo "Installing server and client dependencies..."
+npm run install:all
 
-echo ""
-echo "================================================"
-echo "Setting up environment..."
-echo "================================================"
-
-# Create .env file if it doesn't exist
-if [ ! -f .env ]; then
-    echo "Creating .env file from template..."
-    cp .env.example .env
-    echo -e "${GREEN}✓ .env file created${NC}"
-    echo -e "${YELLOW}⚠ Please edit .env file with your configuration${NC}"
+echo
+echo "Preparing environment..."
+if [ ! -f "$SERVER_ENV" ]; then
+    cp "$SERVER_ENV_EXAMPLE" "$SERVER_ENV"
+    echo "Created server/.env from server/.env.example"
 else
-    echo -e "${YELLOW}.env file already exists, skipping...${NC}"
+    echo "server/.env already exists, leaving it unchanged"
 fi
 
-# Create uploads directory if it doesn't exist
-if [ ! -d "uploads" ]; then
-    echo "Creating uploads directory..."
-    mkdir uploads
-    echo -e "${GREEN}✓ Uploads directory created${NC}"
-fi
+mkdir -p "$ROOT_DIR/uploads"
+echo "Ensured uploads/ exists"
 
-echo ""
+echo
 echo "================================================"
-echo "Setup database..."
+echo "Next steps"
 echo "================================================"
-echo "Run the following command to create admin user:"
-echo -e "${GREEN}node server/scripts/setup.js${NC}"
-echo ""
-echo "Default admin credentials will be:"
-echo "  Username: admin"
-echo "  Email: admin@apex.com"
-echo "  Password: admin123"
-echo ""
-
-echo "================================================"
-echo "         Setup Complete!"
-echo "================================================"
-echo ""
-echo "Next steps:"
-echo "1. Edit .env file with your configuration"
-echo "2. Ensure MongoDB is running"
-echo "3. Run: node server/scripts/setup.js (to create admin user)"
-echo "4. Start the application:"
-echo "   - Both: npm run dev-full"
-echo "   - Or separately:"
-echo "     Terminal 1: npm run dev"
-echo "     Terminal 2: npm run client"
-echo ""
-echo "For detailed instructions, see SETUP_GUIDE.md"
-echo "================================================"
+echo "1. Edit server/.env"
+echo "2. Start local MongoDB and Ollama:"
+echo "   docker compose up -d mongodb ollama"
+echo "   docker compose exec ollama ollama pull qwen2.5-coder:1.5b"
+echo "3. Prepare libvirt and the VM base image using docs/VM_HOST_SETUP.md"
+echo "4. If using MongoDB Atlas, optionally verify connectivity:"
+echo "   node server/scripts/test-connection.js"
+echo "5. Initialize storage and optionally seed the admin configured by SEED_ADMIN_*:"
+echo "   npm run setup"
+echo "6. Start the application:"
+echo "   npm run dev:full"
+echo
+echo "For detailed instructions, see docs/LOCAL_DEVELOPMENT.md"
