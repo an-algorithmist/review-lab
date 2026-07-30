@@ -3,10 +3,6 @@ import { setAlert } from './alertActions';
 import {
   GET_ADMIN_PROJECTS,
   ADMIN_PROJECT_ERROR,
-  START_TERMINAL,
-  TERMINATE_TERMINAL,
-  TERMINAL_ERROR,
-  CLEAR_TERMINAL
 } from '../types';
 
 // Get all projects with stats for admin
@@ -50,12 +46,13 @@ export const reviewProject = (id, formData) => async dispatch => {
       }
     };
 
-    await axios.put(`/api/admin/projects/${id}/review`, formData, config);
+    const response = await axios.put(`/api/admin/projects/${id}/review`, formData, config);
 
     dispatch(setAlert('Project review submitted', 'success'));
     dispatch(getAdminProjects());
+    return response.data;
   } catch (err) {
-    const errors = err.response.data.errors;
+    const errors = err.response?.data?.errors;
 
     if (errors) {
       errors.forEach(error => dispatch(setAlert(error.msg, 'error')));
@@ -63,55 +60,8 @@ export const reviewProject = (id, formData) => async dispatch => {
 
     dispatch({
       type: ADMIN_PROJECT_ERROR,
-      payload: { msg: err.response.statusText, status: err.response.status }
+      payload: { msg: err.response?.statusText || err.message, status: err.response?.status }
     });
-  }
-};
-
-// Start a terminal session
-export const startTerminal = projectId => async dispatch => {
-  try {
-    const res = await axios.post(`/api/admin/terminal/${projectId}/start`);
-
-    dispatch({
-      type: START_TERMINAL,
-      payload: res.data.data
-    });
-
-    dispatch(setAlert('Terminal session started', 'success'));
-    return res.data.data.sessionId;
-  } catch (err) {
-    dispatch({
-      type: TERMINAL_ERROR,
-      payload: { msg: err.response.statusText, status: err.response.status }
-    });
-
-    dispatch(setAlert('Failed to start terminal session', 'error'));
     return null;
   }
-};
-
-// Terminate a terminal session
-export const terminateTerminal = sessionId => async dispatch => {
-  try {
-    await axios.post(`/api/admin/terminal/${sessionId}/terminate`);
-
-    dispatch({
-      type: TERMINATE_TERMINAL
-    });
-
-    dispatch(setAlert('Terminal session terminated', 'success'));
-  } catch (err) {
-    dispatch({
-      type: TERMINAL_ERROR,
-      payload: { msg: err.response.statusText, status: err.response.status }
-    });
-  }
-};
-
-// Clear terminal state
-export const clearTerminal = () => dispatch => {
-  dispatch({
-    type: CLEAR_TERMINAL
-  });
 };
